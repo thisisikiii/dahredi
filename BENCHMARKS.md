@@ -38,4 +38,4 @@ Between datacenters at 160 ms round trip, dahredi gave 19 MB/s for a synced 256 
 
 ## How to reproduce
 
-The scripts used are in the session notes. In short, mount both servers, then for each test drop caches (`echo 3 > /proc/sys/vm/drop_caches`) and time `dd`, a shell loop of `echo > file`, `ls -lR`, `rm -rf` and a Python SQLite loop. Server CPU comes from `/proc/<pid>/stat` fields 14 and 15, memory from `ps -o rss`.
+To reproduce, mount both servers, then for each test drop caches (`echo 3 > /proc/sys/vm/drop_caches`) and time `dd`, a shell loop of `echo > file`, `ls -lR`, `rm -rf` and a Python SQLite loop. Server CPU comes from `/proc/<pid>/stat` fields 14 and 15, memory from `ps -o rss`.

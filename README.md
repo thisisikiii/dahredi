@@ -1,83 +1,113 @@
-# dahredi
+# Dahredi
 
-A small userspace NFS server for Linux. It is one static Go binary (3 MB) that speaks NFSv4.1 and 4.2 on a single TCP port, read-write, with no kernel nfsd, rpcbind or mountd. Idle, it uses about 4 MB of RAM.
+Dahredi is a small NFS storage system for machines spread over several sites. You run one storage node on each machine that should hold data, and one hub that knows where every share lives. You pick the node for each share, and you can give a share an async replica in another site.
 
-It started as a fork of [tailscale/nfsv4](https://github.com/tailscale/nfsv4), a well-tested but read-only NFSv4.1 library. dahredi adds everything a writable server needs and a disk backend built for speed. The original README is kept in [UPSTREAM-README.md](UPSTREAM-README.md).
+One static Go binary does both jobs. A node idles at about 4 MB of memory and stays under 20 MB under load.
 
-## Why it exists
+- **Node** (`dahredi node`): a userspace NFSv4.1/4.2 server on TCP 2049 plus a small agent API on TCP 7049. Each share is a directory under `/data/dahredi`.
+- **Hub** (`dahredi hub`): web console, JSON API and an MCP endpoint. It creates shares on the node you choose, mirrors shares to their replica every 5 minutes, and promotes a replica when you ask. Nodes keep serving NFS while the hub is down.
 
-The machines it was built for run a kernel without `CONFIG_NFSD` and without the NFSv3 client. Only the NFSv4.x client is built in. That rules out the kernel NFS server and every NFSv3-only userspace server (go-nfs, unfs3, nfsserve). The options left were:
+## Why userspace NFS
 
-| Option | Language | Protocol | Writes | Notes |
-|---|---|---|---|---|
-| NFS-Ganesha | C | v3, v4.0-4.2 | yes | Full featured, many packages and config, heavier |
-| tailscale/nfsv4 | Go | v4.1, 4.2 | no | Clean, tested against the Linux and macOS clients |
-| smallfz/libnfs-go | Go | v4.0 | partial | Experimental |
-| embednfs | Rust | v4.1 | yes | macOS client first |
-| anyvm-org/nfsd | Python | v3, v4.x | yes | One file, not built for speed |
+Dahredi targets hosts where the kernel NFS server is missing or off limits: microVMs, containers' hosts you do not control, minimal cloud kernels. The Linux NFSv4 client is enough on the client side. Dahredi speaks NFSv4.1 and 4.2 on a single port, so you need no rpcbind, mountd or `nfs-utils`.
 
-tailscale/nfsv4 had the best protocol core (sessions, slot replay cache, delegations, conformance tests), so dahredi builds on it.
+The protocol core is a fork of [tailscale/nfsv4](https://github.com/tailscale/nfsv4) (BSD-3-Clause), a read-only NFSv4.1 server in Go. Dahredi adds:
 
-## What dahredi adds
+- Writes: WRITE, COMMIT, CREATE, REMOVE, RENAME, LINK, SETATTR, and OPEN with every create mode, including EXCLUSIVE4_1.
+- POSIX byte-range locks (LOCK, LOCKT, LOCKU) with real conflict replies, so SQLite and other `fcntl` users work.
+- A disk backend that uses kernel file handles (`name_to_handle_at` / `open_by_handle_at`). Handles survive server restarts, and the server signs them with HMAC-SHA256 so a client cannot forge one.
+- Per-request credentials: the server switches fsuid, fsgid and groups per thread, so the kernel enforces normal Unix permissions. Root squash is optional.
+- A share layer, the agent API, replication, the hub and MCP.
 
-- **Writes.** A `WriteFS` interface and the operations WRITE (unstable and FILE_SYNC), COMMIT, CREATE (directories, symlinks, FIFOs, sockets, devices), REMOVE, RENAME, LINK and SETATTR (mode, owner, group, size, atime, mtime). OPEN accepts write access and all create modes, including EXCLUSIVE4_1 with the verifier kept in the file times so a retransmitted create succeeds.
-- **Real POSIX locks.** Upstream granted every lock as a read lock. dahredi tracks byte ranges per lock owner, splits and merges them like `fcntl`, and returns the conflicting lock with NFS4ERR_DENIED. SQLite works on the mount.
-- **A disk backend built on kernel file handles (`diskfs`).** Filehandles come from `name_to_handle_at`, as with the kernel server and Ganesha's VFS backend, so they survive renames and server restarts. Upstream's example backend used paths and reopened the file for every READ.
-  - Each filehandle carries an HMAC-SHA256 tag. `open_by_handle_at` can open any inode on the filesystem, so without the tag a client could forge a handle to a file outside the export.
-  - Open descriptors are cached (LRU, 4096 by default). Reads use `pread` on a cached descriptor. Files are opened for writing only on the first write, so the server never makes a binary busy (ETXTBSY) for local users.
-  - Each operation runs with the caller's AUTH_SYS identity through per-thread `setfsuid`, `setfsgid` and `setgroups`. The kernel checks permissions, and new files belong to the caller. Squash modes `none`, `root` and `all` are available.
-- **A daemon (`cmd/dahredi`)** with a client network allowlist (loopback and the Tailscale ranges by default), a persistent filehandle key, and a systemd unit that keeps only the capabilities the server uses.
+## Quick start
 
-## Install
+Build:
 
 ```sh
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o dahredi ./cmd/dahredi
-sudo sh deploy/install.sh          # installs the binary, unit and /etc/default/dahredi
 ```
 
-Settings live in `/etc/default/dahredi` (export path, listen address, allowed networks, squash). The filehandle key is `/var/lib/dahredi/handle.key`. Keep it: if it is lost, every client's filehandles go stale and clients must remount.
-
-## Mount
-
-Any Linux host with the NFSv4 client. `mount.nfs` (nfs-common) is not needed:
+Run a hub (Docker):
 
 ```sh
-sudo mount -t nfs4 -o vers=4.2,port=2049,addr=SERVER_IP SERVER_IP:/ /mnt/nfs
+docker build -t dahredi .
+docker run -d --name dahredi-hub -p 8080:8080 -v dahredi-hub:/var/lib/dahredi-hub \
+  dahredi hub -public-url https://dahredi.example.com
+docker exec dahredi-hub cat /var/lib/dahredi-hub/admin.token   # scratch image: use docker cp if exec fails
 ```
 
-`/etc/fstab`:
-
-```
-SERVER_IP:/  /mnt/nfs  nfs4  vers=4.2,port=2049,addr=SERVER_IP,_netdev,nofail  0  0
-```
-
-Docker volume (works in Swarm stacks too, the mount happens on the host):
+Open the console, sign in with the admin token, and add a server with its name, site and private IP (a Tailscale address works well). The console shows a one-line installer for that server:
 
 ```sh
-docker volume create --driver local \
-  --opt type=nfs4 --opt o=addr=SERVER_IP,vers=4.2,port=2049 --opt device=:/ nfsdata
+curl -fsSL https://dahredi.example.com/install.sh | sudo sh -s -- <agent-token>
 ```
 
-```yaml
-volumes:
-  nfsdata:
-    driver: local
-    driver_opts: { type: nfs4, o: "addr=SERVER_IP,vers=4.2,port=2049", device: ":/" }
+The installer puts the binary in `/usr/local/bin`, writes the agent token, and starts the `dahredi-node` systemd service. Then create a share, pick its node and, if you want, a replica in another site.
+
+Mount a share on any Linux client:
+
+```sh
+sudo mkdir -p /mnt/app-data
+sudo mount -t nfs4 -o vers=4.2,port=2049,addr=100.105.162.60 100.105.162.60:/app-data /mnt/app-data
 ```
+
+Or as a Docker volume:
+
+```sh
+docker volume create --driver local --opt type=nfs4 \
+  --opt o=addr=100.105.162.60,vers=4.2,port=2049 --opt device=:/app-data app-data
+```
+
+The console and the `list_shares` MCP tool print these commands for each share, including fstab and compose forms.
+
+## Where your data lives
+
+Each share lives on one node. An app on any machine can mount it, but NFS pays the round trip on every file operation, so put a share in the same site as the apps that use it. In our tests a 160 ms link gave 19 MB/s for writes and made small-file work slow.
+
+A share with a replica gets a copy on a second node every 5 minutes (`-sync-every`). The replica node pulls changed files from the primary and deletes what the primary deleted. If the primary site goes down:
+
+- Apps that mount the share stall until it returns. Data written in the last sync interval stays on the primary.
+- You can promote the replica from the console or MCP. If the primary still answers, the hub runs a final sync first. Apps then mount from the new node.
+- If the primary machine is lost for good, you lose at most the writes since the last sync.
+
+Shares without a replica have one copy. Back them up.
+
+## MCP
+
+The hub serves MCP (Streamable HTTP, JSON responses) at `/mcp`. Send the admin token as a Bearer header, or use `/mcp/<admin-token>` for clients that cannot set headers.
+
+Tools: `list_servers`, `list_shares`, `create_share`, `set_replica`, `sync_share`, `promote_replica`, `delete_share`, `list_files`, `read_file`, `write_file`, `delete_file`.
+
+## Security
+
+- Nodes accept NFS and agent connections only from loopback and the Tailscale ranges by default (`-allow`). NFS uses AUTH_SYS, like any NFSv4 server without Kerberos: anyone who can reach port 2049 can claim any UID. Keep nodes on a private network.
+- The agent API needs the node's token. The hub stores node tokens in its state file (mode 600) and never shows them in the console after the install command.
+- The hub API and MCP need the admin token. Put the hub behind HTTPS.
+- Share paths go through Go's `os.Root`, so `..` and symlinks cannot leave a share.
+
+## Node flags
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-root` | `/data/dahredi` | directory that holds the shares |
+| `-listen` | `:2049` | NFS address |
+| `-api` | `:7049` | agent API address |
+| `-allow` | loopback + Tailscale | client networks |
+| `-squash` | `none` | `none`, `root` or `all` |
+| `-ro` | off | serve read-only |
+| `-memlimit` | `128` | Go memory limit in MiB |
 
 ## Benchmarks
 
-See [BENCHMARKS.md](BENCHMARKS.md).
+Against NFS-Ganesha on the same VM, Dahredi matches it on writes, creates, deletes and synced SQLite commits, lists directories 4.5 times faster, and uses 8 to 10 times less memory. Ganesha reads cold large files faster over loopback. Details in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Limits
 
-- One export per server process. Run more processes on other ports for more exports.
-- AUTH_SYS only, no Kerberos: anyone allowed to connect can claim any uid. Keep the allowlist tight and use a private network such as Tailscale.
-- No NFSv3 or NFSv4.0, no ACLs or extended attributes, no pNFS, no ALLOCATE, COPY or CLONE.
-- No delegations on the disk backend, so clients revalidate their caches (close-to-open consistency, like most NFS setups).
-- Objects on other filesystems mounted inside the export are hidden.
-- NFS is sensitive to latency. Put the server near its clients: across a 160 ms link a single stream manages about 10 to 20 MB/s and small-file work is slow.
+- Linux only (the disk backend uses Linux syscalls).
+- No Kerberos, no NFSv3, no pNFS.
+- Replication is async and one-way. Two nodes never accept writes for the same share at once.
+- One hub. Its state is one JSON file; back up its volume.
 
 ## License
 
-BSD 3-Clause. Original code copyright Tailscale Inc & AUTHORS; additions copyright dahredi authors.
+BSD-3-Clause. See [LICENSE](LICENSE). The NFSv4 protocol code comes from [tailscale/nfsv4](https://github.com/tailscale/nfsv4), copyright Tailscale Inc and contributors; [UPSTREAM-README.md](UPSTREAM-README.md) keeps its original README.
