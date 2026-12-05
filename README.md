@@ -1,11 +1,13 @@
 # Dahredi
 
-Dahredi is a small NFS storage system for machines spread over several sites. You run one storage node on each machine that should hold data, and one hub that knows where every share lives. You pick the node for each share, and you can give a share an async replica in another site.
+Dahredi is a small NFS storage system for machines spread over several sites. You run one storage node on each machine that should hold data, and one hub that knows where every share lives. You pick the node for each share, and you can give a share async replicas on as many other nodes as you like.
+
+New here? Read the [usage guide](docs/GUIDE.md) for day-to-day work in the console, the API and MCP.
 
 One static Go binary does both jobs. A node idles at about 4 MB of memory and stays under 20 MB under load.
 
 - **Node** (`dahredi node`): a userspace NFSv4.1/4.2 server on TCP 2049 plus a small agent API on TCP 7049. Each share is a directory under `/data/dahredi`.
-- **Hub** (`dahredi hub`): web console, JSON API and an MCP endpoint. It creates shares on the node you choose, mirrors shares to their replica every 5 minutes, and promotes a replica when you ask. Nodes keep serving NFS while the hub is down.
+- **Hub** (`dahredi hub`): web console, JSON API and an MCP endpoint. It creates shares on the node you choose, mirrors shares to their replicas every 5 minutes, and promotes a replica when you ask. Nodes keep serving NFS while the hub is down.
 
 ## Why userspace NFS
 
@@ -42,7 +44,7 @@ Open the console, sign in with the admin token, and add a server with its name, 
 curl -fsSL https://dahredi.example.com/install.sh | sudo sh -s -- <agent-token>
 ```
 
-The installer puts the binary in `/usr/local/bin`, writes the agent token, and starts the `dahredi-node` systemd service. Then create a share, pick its node and, if you want, a replica in another site.
+The installer puts the binary in `/usr/local/bin`, writes the agent token, and starts the `dahredi-node` systemd service. Then create a share, pick its node and, if you want, press **+ Add replica** once per node that should keep a copy.
 
 Mount a share on any Linux client:
 
@@ -64,10 +66,10 @@ The console and the `list_shares` MCP tool print these commands for each share, 
 
 Each share lives on one node. An app on any machine can mount it, but NFS pays the round trip on every file operation, so put a share in the same site as the apps that use it. In our tests a 160 ms link gave 19 MB/s for writes and made small-file work slow.
 
-A share with a replica gets a copy on a second node every 5 minutes (`-sync-every`). The replica node pulls changed files from the primary and deletes what the primary deleted. If the primary site goes down:
+A share can have any number of replicas. Every 5 minutes (`-sync-every`) each replica node pulls changed files from the primary and deletes what the primary deleted. The hub syncs all replicas of a share in parallel and shows each replica's last sync. With replicas in two other sites, the data survives the loss of any two of the three sites. If the primary site goes down:
 
 - Apps that mount the share stall until it returns. Data written in the last sync interval stays on the primary.
-- You can promote the replica from the console or MCP. If the primary still answers, the hub runs a final sync first. Apps then mount from the new node.
+- You can promote a replica from the console or MCP, and pick which one. If the primary still answers, the hub runs a final sync to that replica first. The old primary becomes a replica. Apps then mount from the new node.
 - If the primary machine is lost for good, you lose at most the writes since the last sync.
 
 Shares without a replica have one copy. Back them up.
@@ -76,7 +78,7 @@ Shares without a replica have one copy. Back them up.
 
 The hub serves MCP (Streamable HTTP, JSON responses) at `/mcp`. Send the admin token as a Bearer header, or use `/mcp/<admin-token>` for clients that cannot set headers.
 
-Tools: `list_servers`, `list_shares`, `create_share`, `set_replica`, `sync_share`, `promote_replica`, `delete_share`, `list_files`, `read_file`, `write_file`, `delete_file`.
+Tools: `list_servers`, `list_shares`, `create_share`, `add_replica`, `remove_replica`, `set_replica`, `sync_share`, `promote_replica`, `delete_share`, `list_files`, `read_file`, `write_file`, `delete_file`.
 
 ## Sign in with Google (or another OpenID provider)
 
