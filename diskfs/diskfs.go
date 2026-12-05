@@ -56,7 +56,7 @@ type Options struct {
 // FS is a local directory served over NFS.
 type FS struct {
 	root    string
-	rootFd  int // O_PATH of the export root, also the mount fd for open_by_handle_at
+	rootFd  int // the export root, also the mount fd for open_by_handle_at
 	mountID int
 	rootFH  nfsv4.FileHandle
 	key     []byte
@@ -99,7 +99,8 @@ func New(dir string, opts Options) (nfsv4.FS, error) {
 	if opts.MaxOpen <= 0 {
 		opts.MaxOpen = 4096
 	}
-	fd, err := unix.Open(dir, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	// Not O_PATH: open_by_handle_at rejects O_PATH mount descriptors.
+	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("diskfs: open %s: %w", dir, err)
 	}
@@ -173,7 +174,7 @@ func (f *FS) get(fh nfsv4.FileHandle) (*entry, error) {
 	}
 	fd, err := unix.OpenByHandleAt(f.rootFd, h, unix.O_PATH|unix.O_CLOEXEC)
 	if err != nil {
-		if err == unix.ENOENT || err == unix.EBADF {
+		if err == unix.ENOENT {
 			err = unix.ESTALE
 		}
 		return nil, err
