@@ -1,0 +1,28 @@
+[Unit]
+Description=fleetnfs userspace NFSv4.1/4.2 server
+Documentation=https://github.com/thisisikiii/fleetnfs
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=-/etc/default/fleetnfs
+ExecStart=/usr/local/bin/fleetnfs -export ${EXPORT} -listen ${LISTEN} -allow ${ALLOW} -squash ${SQUASH} $EXTRA_ARGS
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+MemoryMax=256M
+# Only the capabilities the server uses: handle lookups, acting as the
+# caller (fsuid/fsgid/groups), and root's file permissions.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_FOWNER CAP_CHOWN CAP_FSETID CAP_MKNOD CAP_SETUID CAP_SETGID
+NoNewPrivileges=yes
+ProtectSystem=strict
+# ReadWritePaths for the export is set by install.sh in a drop-in
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+StateDirectory=fleetnfs
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

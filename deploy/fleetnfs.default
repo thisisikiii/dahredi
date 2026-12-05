@@ -1,0 +1,8 @@
+# /etc/default/fleetnfs
+EXPORT=/data/nfs
+LISTEN=:2049
+# Clients allowed to connect: loopback and the tailnet.
+ALLOW=127.0.0.0/8,::1/128,100.64.0.0/10,fd7a:115c:a1e0::/48
+# none | root | all
+SQUASH=none
+EXTRA_ARGS=
