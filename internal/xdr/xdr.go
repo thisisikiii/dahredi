@@ -108,9 +108,18 @@ func (e *Encoder) PutUint32At(off int, v uint32) {
 // file contents read directly into a reply buffer). It returns the offset of
 // the n bytes. Use Truncate and FixedOpaque length fixups if fewer bytes end
 // up being used.
+//
+// The n bytes are not zeroed when the buffer has room: callers must fill
+// them or Truncate them away (READ truncates to the bytes read and then
+// re-reserves zeroed padding). This saves clearing up to 1 MiB per READ.
 func (e *Encoder) Grow(n int) (off int, b []byte) {
 	off = len(e.buf)
-	e.buf = append(e.buf, make([]byte, n+pad(n))...)
+	if need := off + n + pad(n); need <= cap(e.buf) {
+		e.buf = e.buf[:need]
+		clear(e.buf[off+n : need])
+	} else {
+		e.buf = append(e.buf, make([]byte, n+pad(n))...)
+	}
 	return off, e.buf[off : off+n]
 }
 
