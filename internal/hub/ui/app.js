@@ -493,6 +493,8 @@ function freeName(name, dir) {
   const [, stem, ext = ""] = dir ? [, name] : name.match(/^(.+?)(\.[^.]+)?$/);
   for (let i = 1; ; i++) { const n = `${stem} copy${i > 1 ? " " + i : ""}${ext}`; if (!taken.has(n)) return n; }
 }
+// Phones wrap long lines by default, so the text fits without sideways scrolling.
+if (innerWidth < 800) { edSrc().wrap = "soft"; $('[data-ed="wrap"]').textContent = "No wrap"; }
 edSrc().addEventListener("input", () => edState());
 edSrc().addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); saveFile().catch((er) => toast(er.message, true)); }

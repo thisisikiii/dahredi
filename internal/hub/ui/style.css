@@ -355,7 +355,7 @@ main { flex: 1; overflow-y: auto; padding: 24px; }
 .crumbs button:hover { background: var(--sky-pale); }
 .files-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .upload { display: flex; gap: 8px; align-items: center; }
-.files { border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.files { border: 1px solid var(--line); border-radius: var(--r-lg); overflow-x: auto; overscroll-behavior-x: contain; }
 .files .tbl td { padding: 8px 16px; }
 .fname { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; font: 500 13px var(--mono); color: var(--ink); cursor: pointer; }
 .fname svg { color: var(--accent); }
@@ -369,7 +369,7 @@ main { flex: 1; overflow-y: auto; padding: 24px; }
 .ed-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 13px; }
 .ed-name .mono:first-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-bar .btn:disabled { cursor: default; }
-.ed-src { display: block; width: 100%; height: 55vh; min-height: 280px; resize: vertical; border: 0; padding: 14px 16px; background: var(--surface); color: var(--ink); font: 13px/1.55 var(--mono); tab-size: 2; outline: none; }
+.ed-src { display: block; width: 100%; height: 55vh; min-height: 280px; resize: vertical; border: 0; padding: 14px 16px; background: var(--surface); color: var(--ink); font: 13px/1.55 var(--mono); tab-size: 2; outline: none; overflow: auto; }
 .ed-src:focus-visible { box-shadow: inset 0 0 0 2px var(--sky); }
 .ed-note { padding: 14px 16px; font-size: 13px; color: var(--muted); }
 
@@ -426,6 +426,7 @@ main { flex: 1; overflow-y: auto; padding: 24px; }
   .seg.full { grid-template-columns: repeat(2, 1fr); }
   .card { padding: 16px; }
   #toasts { left: 12px; right: 12px; bottom: 76px; }
+  .ed-src { font-size: 16px; height: 60vh; } /* 16px stops iOS zooming the page on focus */
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
