@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-// Server is an NFSv4.1 server serving an FS read-only.
+// Server is an NFSv4.1 server serving an FS, read-write if the FS
+// implements WriteFS and read-only otherwise.
 //
 // It speaks NFSv4 minor versions 1 and 2 over TCP. Clients mount it
 // directly on whatever port it listens on, with no portmapper or mountd:
@@ -74,7 +75,7 @@ type Server struct {
 	// ServerScope identifies the server for the purposes of client
 	// state (eir_server_scope). Servers sharing a scope (and a
 	// ServerOwner) are considered the same server by clients. If empty,
-	// "github.com/tailscale/nfsv4" is used.
+	// "github.com/thisisikiii/fleetnfs" is used.
 	ServerScope string
 
 	// ServerOwner is the server owner major ID (so_major_id), used by
@@ -89,6 +90,9 @@ type Server struct {
 	owner    string
 
 	state *stateManager
+
+	wfs       WriteFS // nil for a read-only FS
+	writeVerf [verifierSize]byte
 
 	mu        sync.Mutex
 	listeners map[net.Listener]struct{}
@@ -119,7 +123,7 @@ func (s *Server) init() {
 			s.MaxIO = 1 << 20
 		}
 		if s.ServerScope == "" {
-			s.ServerScope = "github.com/tailscale/nfsv4"
+			s.ServerScope = "github.com/thisisikiii/fleetnfs"
 		}
 		var rnd [8]byte
 		rand.Read(rnd[:])
@@ -143,6 +147,8 @@ func (s *Server) init() {
 		if s.ChangeIsMonotonic {
 			s.fsAttrs.changeAttrType = changeMonotonicIncr
 		}
+		s.wfs, s.fsAttrs.writable = s.FS.(WriteFS)
+		copy(s.writeVerf[:], rnd[:])
 		s.ctx, s.cancel = context.WithCancel(context.Background())
 		s.listeners = make(map[net.Listener]struct{})
 		s.conns = make(map[*conn]struct{})

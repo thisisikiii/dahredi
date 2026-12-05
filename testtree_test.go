@@ -6,7 +6,7 @@ package nfsv4_test
 import (
 	"fmt"
 
-	"github.com/tailscale/nfsv4/internal/testfs"
+	"github.com/thisisikiii/fleetnfs/internal/testfs"
 )
 
 func newTestTree() *testfs.FS {

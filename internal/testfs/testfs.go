@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tailscale/nfsv4"
+	"github.com/thisisikiii/fleetnfs"
 )
 
 // FS is an in-memory filesystem.

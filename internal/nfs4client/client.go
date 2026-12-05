@@ -13,9 +13,9 @@ import (
 	"net"
 	"sync"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/internal/oncrpc"
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 // Client is a connection to an NFSv4 server.

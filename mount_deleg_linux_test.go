@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tailscale/nfsv4"
+	"github.com/thisisikiii/fleetnfs"
 )
 
 func TestKernelDelegations(t *testing.T) {

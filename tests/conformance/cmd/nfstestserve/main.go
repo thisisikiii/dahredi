@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/memfs"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/memfs"
 )
 
 func main() {

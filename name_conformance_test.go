@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 // nameConformanceFS records the bytes sent to Lookup.

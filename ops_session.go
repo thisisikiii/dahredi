@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tailscale/nfsv4/internal/oncrpc"
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 const (
@@ -155,7 +155,7 @@ func (cp *compound) opExchangeID(d *xdr.Decoder, e *xdr.Encoder) Status {
 	// eir_server_impl_id
 	e.Uint32(1)
 	e.String("tailscale.com")
-	e.String("github.com/tailscale/nfsv4")
+	e.String("github.com/thisisikiii/fleetnfs")
 	e.Int64(0)
 	e.Uint32(0)
 	return OK

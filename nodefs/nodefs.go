@@ -38,7 +38,7 @@ import (
 	"path"
 	"sync"
 
-	"github.com/tailscale/nfsv4"
+	"github.com/thisisikiii/fleetnfs"
 )
 
 // Node is a filesystem object. Every Node must also implement Dir, File,

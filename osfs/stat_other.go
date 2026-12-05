@@ -8,7 +8,7 @@ package osfs
 import (
 	"io/fs"
 
-	"github.com/tailscale/nfsv4"
+	"github.com/thisisikiii/fleetnfs"
 )
 
 func devIno(fi fs.FileInfo) (dev, ino uint64) { return 0, 0 }

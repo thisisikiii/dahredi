@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/tailscale/nfsv4"
+	"github.com/thisisikiii/fleetnfs"
 )
 
 func TestFSConformanceHandleErrors(t *testing.T) {

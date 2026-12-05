@@ -9,8 +9,8 @@ import (
 	"runtime/debug"
 	"unicode/utf8"
 
-	"github.com/tailscale/nfsv4/internal/oncrpc"
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 // maxCompoundOps bounds the number of operations in a COMPOUND, before a
@@ -133,9 +133,15 @@ func init() {
 		OpDelegReturn:      (*compound).opDelegReturn,
 		OpGetDirDelegation: (*compound).opGetDirDelegation,
 	}
+	opHandlers[OpWrite] = (*compound).opWrite
+	opHandlers[OpCommit] = (*compound).opCommit
+	opHandlers[OpCreate] = (*compound).opCreate
+	opHandlers[OpRemove] = (*compound).opRemove
+	opHandlers[OpRename] = (*compound).opRename
+	opHandlers[OpLink] = (*compound).opLink
+	opHandlers[OpSetAttr] = (*compound).opSetAttr
 	for _, op := range []Op{
-		OpCommit, OpCreate, OpLink, OpRemove, OpRename, OpSetAttr,
-		OpWrite, OpAllocate, OpDeallocate, OpCopy, OpClone,
+		OpAllocate, OpDeallocate, OpCopy, OpClone,
 		OpWriteSame, OpSetXattr, OpRemoveXattr,
 	} {
 		opHandlers[op] = (*compound).opReadOnly
@@ -275,7 +281,8 @@ func (cp *compound) run(args []byte, e *xdr.Encoder) {
 			e.PutUint32At(resStart, uint32(OpIllegal))
 		}
 		e.PutUint32At(stOff, uint32(status))
-		if status != OK {
+		if status != OK && !(status == ErrDenied && (op == OpLock || op == OpLockT)) {
+			// LOCK and LOCKT return the conflicting lock with NFS4ERR_DENIED.
 			e.Truncate(bodyStart)
 		}
 		cp.s.debugf("nfsv4: %v op %d/%d %v: %v", cp.c.nc.RemoteAddr(), i+1, cp.numOps, op, status)
@@ -469,6 +476,9 @@ func (cp *compound) attrSource(fh FileHandle, a *Attrs, want AttrMask) (*attrSou
 }
 
 func (cp *compound) opReadOnly(d *xdr.Decoder, e *xdr.Encoder) Status {
+	if cp.s.wfs != nil {
+		return ErrNotSupp // a writable FS just lacks this operation
+	}
 	return ErrROFS
 }
 

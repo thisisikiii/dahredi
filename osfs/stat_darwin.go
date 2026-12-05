@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tailscale/nfsv4"
+	"github.com/thisisikiii/fleetnfs"
 )
 
 func statTimes(st *syscall.Stat_t) (atime, ctime time.Time) {

@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/internal/nfs4client"
-	"github.com/tailscale/nfsv4/internal/testfs"
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/internal/nfs4client"
+	"github.com/thisisikiii/fleetnfs/internal/testfs"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 // newTestServer starts srv on a loopback listener and returns a connected

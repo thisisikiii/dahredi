@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/internal/nfs4client"
-	"github.com/tailscale/nfsv4/internal/testfs"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/internal/nfs4client"
+	"github.com/thisisikiii/fleetnfs/internal/testfs"
 )
 
 func lifecycleClient(t *testing.T, back bool) *nfs4client.Client {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 // attrWords is the number of 32-bit words in an AttrMask, enough for all
@@ -219,7 +219,16 @@ type fsAttrs struct {
 	maxName        uint32
 	fsid           FSID
 	changeAttrType uint32
+	writable       bool // the FS implements WriteFS
 }
+
+// settableAttrs are the attributes SETATTR (and creates) accept. The
+// time_*_set ones are write-only.
+var settableAttrs = MakeAttrMask(AttrSize, AttrMode, AttrOwner, AttrOwnerGroup, AttrTimeAccessSet, AttrTimeModifySet)
+
+// exclCreatAttrs are the attributes an EXCLUSIVE4_1 create may set. The
+// times are left out: they hold the create verifier.
+var exclCreatAttrs = MakeAttrMask(AttrMode, AttrOwner, AttrOwnerGroup)
 
 // attrSource holds what's needed to encode an object's attributes.
 type attrSource struct {
@@ -250,7 +259,11 @@ func encodeFattr(e *xdr.Encoder, src *attrSource, req AttrMask) {
 	for _, at := range mask.All() {
 		switch at {
 		case AttrSupportedAttrs:
-			encodeBitmap(e, supportedAttrs(src.minor))
+			if src.fs.writable {
+				encodeBitmap(e, supportedAttrs(src.minor).Or(settableAttrs))
+			} else {
+				encodeBitmap(e, supportedAttrs(src.minor))
+			}
 		case AttrType:
 			e.Uint32(uint32(a.Type))
 		case AttrFHExpireType:
@@ -281,7 +294,7 @@ func encodeFattr(e *xdr.Encoder, src *attrSource, req AttrMask) {
 		case AttrACLSupport:
 			e.Uint32(0)
 		case AttrCanSetTime:
-			e.Bool(false)
+			e.Bool(src.fs.writable)
 		case AttrCaseInsensitive:
 			e.Bool(false)
 		case AttrCasePreserving:
@@ -368,7 +381,11 @@ func encodeFattr(e *xdr.Encoder, src *attrSource, req AttrMask) {
 				e.Uint64(a.FileID)
 			}
 		case AttrSuppAttrExclCreat:
-			encodeBitmap(e, AttrMask{})
+			if src.fs.writable {
+				encodeBitmap(e, exclCreatAttrs)
+			} else {
+				encodeBitmap(e, AttrMask{})
+			}
 		case AttrChangeAttrType:
 			e.Uint32(src.fs.changeAttrType)
 		default:

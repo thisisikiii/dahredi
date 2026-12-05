@@ -392,3 +392,59 @@ type FSStat struct {
 	SpaceTotal, SpaceFree, SpaceAvail uint64 // bytes
 	FilesTotal, FilesFree, FilesAvail uint64
 }
+
+// WriteFS is an optional interface an FS implements to accept changes.
+// Without it the server is read-only and returns NFS4ERR_ROFS for every
+// operation that would modify the filesystem.
+//
+// An FS that implements both WriteFS and Delegator must not grant
+// delegations on objects that clients may change: the server does not
+// recall delegations before applying a client's change.
+type WriteFS interface {
+	// Write writes p to the regular file fh at offset off. If stable is
+	// true, the data and the metadata needed to read it back must be on
+	// stable storage before Write returns; otherwise a later Commit
+	// makes it stable.
+	Write(r *Request, fh FileHandle, off uint64, p []byte, stable bool) (n int, err error)
+
+	// Commit makes all earlier unstable writes to fh stable.
+	Commit(r *Request, fh FileHandle) error
+
+	// Create creates name in the directory dir. typ is TypeReg, TypeDir,
+	// TypeSymlink (with target), TypeFIFO, TypeSocket, TypeBlock or
+	// TypeChar (with dev). It fails with ErrExist if name exists.
+	// Attributes in sa are applied to the new object.
+	Create(r *Request, dir FileHandle, name string, typ FileType, target string, dev Device, sa *SetAttrs) (FileHandle, *Attrs, error)
+
+	// Remove removes name, a file or an empty directory, from dir.
+	Remove(r *Request, dir FileHandle, name string) error
+
+	// Rename renames oldName in oldDir to newName in newDir, replacing
+	// newName if it exists (as rename(2) does).
+	Rename(r *Request, oldDir FileHandle, oldName string, newDir FileHandle, newName string) error
+
+	// Link creates a hard link name in dir to the object fh.
+	Link(r *Request, fh FileHandle, dir FileHandle, name string) error
+
+	// SetAttr changes the attributes of fh that are set in sa.
+	SetAttr(r *Request, fh FileHandle, sa *SetAttrs) error
+}
+
+// SetAttrs are attribute changes requested by a client (SETATTR, or the
+// attributes of a newly created object). Nil fields are left unchanged.
+type SetAttrs struct {
+	Mode     *uint32 // permission bits (0o7777)
+	UID, GID *uint32
+	Size     *uint64
+
+	// ATime and MTime are explicit times. ATimeNow and MTimeNow ask for
+	// the server's current time instead.
+	ATime, MTime       *time.Time
+	ATimeNow, MTimeNow bool
+}
+
+// IsEmpty reports whether sa changes nothing.
+func (sa *SetAttrs) IsEmpty() bool {
+	return sa == nil || (sa.Mode == nil && sa.UID == nil && sa.GID == nil && sa.Size == nil &&
+		sa.ATime == nil && sa.MTime == nil && !sa.ATimeNow && !sa.MTimeNow)
+}

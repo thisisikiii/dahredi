@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"slices"
 
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 // ACE values for the permissions field of read delegations.
@@ -22,21 +22,23 @@ func (cp *compound) opOpen(d *xdr.Decoder, e *xdr.Encoder) Status {
 	d.Uint64() // open owner's client ID; the session's is used instead
 	owner := d.Opaque(maxOpaque)
 	openType := d.Uint32()
-	var createMode uint32
+	var (
+		createMode  uint32
+		createAttrs rawFattr
+		createVerf  []byte
+	)
 	switch openType {
 	case opentypeNoCreate:
 	case opentypeCreate:
 		createMode = d.Uint32()
 		switch createMode {
 		case createUnchecked, createGuarded:
-			decodeBitmap(d)
-			d.Opaque(1 << 16)
+			createAttrs = decodeRawFattr(d)
 		case createExclusive:
-			d.FixedOpaque(verifierSize)
+			createVerf = d.FixedOpaque(verifierSize)
 		case createExclusive4:
-			d.FixedOpaque(verifierSize)
-			decodeBitmap(d)
-			d.Opaque(1 << 16)
+			createVerf = d.FixedOpaque(verifierSize)
+			createAttrs = decodeRawFattr(d)
 		default:
 			d.SetErr(errBadXDR)
 		}
@@ -79,7 +81,7 @@ func (cp *compound) opOpen(d *xdr.Decoder, e *xdr.Encoder) Status {
 	if access == 0 || access > shareAccessBoth || deny > shareAccessBoth {
 		return ErrInval
 	}
-	if access&shareAccessWrite != 0 {
+	if access&shareAccessWrite != 0 && cp.s.wfs == nil {
 		return ErrROFS
 	}
 	switch claimType {
@@ -96,11 +98,26 @@ func (cp *compound) opOpen(d *xdr.Decoder, e *xdr.Encoder) Status {
 
 	epoch := cp.m.invalEpochNow()
 	var (
-		fh    FileHandle
-		attrs *Attrs
-		dirFH FileHandle
+		fh          FileHandle
+		attrs       *Attrs
+		dirFH       FileHandle
+		attrset     AttrMask
+		created     bool // by the writable create path
+		cinfoBefore uint64
 	)
-	if byName {
+	if byName && openType == opentypeCreate && cp.s.wfs != nil {
+		if st := cp.checkName(name); st != OK {
+			return st
+		}
+		dirFH = cp.curFH
+		cinfoBefore = cp.changeOf(dirFH)
+		var st Status
+		fh, attrs, attrset, st = cp.openCreate(dirFH, name, createMode, createAttrs, createVerf)
+		if st != OK {
+			return st
+		}
+		created = true
+	} else if byName {
 		if st := cp.checkName(name); st != OK {
 			return st
 		}
@@ -150,10 +167,14 @@ func (cp *compound) opOpen(d *xdr.Decoder, e *xdr.Encoder) Status {
 	// own.
 	var cinfoAtomic bool
 	var cinfoChange uint64
-	if openType == opentypeCreate && dirFH != nil {
+	cinfoAfter := cinfoChange
+	if created {
+		cinfoChange, cinfoAfter = cinfoBefore, cp.changeOf(dirFH)
+	} else if openType == opentypeCreate && dirFH != nil {
 		if da, err := cp.s.FS.GetAttr(&cp.req, dirFH, MakeAttrMask(AttrChange)); err == nil && da != nil {
 			cinfoAtomic = true
 			cinfoChange = da.Change
+			cinfoAfter = da.Change
 		}
 	}
 
@@ -238,9 +259,9 @@ func (cp *compound) opOpen(d *xdr.Decoder, e *xdr.Encoder) Status {
 	encodeStateID(e, sid)
 	e.Bool(cinfoAtomic)
 	e.Uint64(cinfoChange)
-	e.Uint64(cinfoChange)
+	e.Uint64(cinfoAfter)
 	e.Uint32(openResultLocktypePOSIX)
-	encodeBitmap(e, AttrMask{}) // attrset
+	encodeBitmap(e, attrset)
 	switch {
 	case deleg != nil:
 		e.Uint32(delegRead)
@@ -347,6 +368,7 @@ func (m *stateManager) removeOpenLocked(o *openState) {
 	for l := range o.locks {
 		delete(m.states, l.other)
 		delete(o.client.locks, l.key)
+		m.dropLocksLocked(l)
 	}
 	delete(m.states, o.other)
 	delete(o.client.opens, o.key)
@@ -397,8 +419,8 @@ func checkLockRange(off, length uint64) Status {
 	return OK
 }
 
-// opLock implements LOCK. All locks are read locks (files can't be opened
-// for writing), which never conflict, so every lock is granted.
+// opLock implements LOCK with POSIX byte-range semantics: locks of
+// different owners conflict if they overlap and either is a write lock.
 func (cp *compound) opLock(d *xdr.Decoder, e *xdr.Encoder) Status {
 	lockType := d.Uint32()
 	d.Bool() // reclaim
@@ -425,16 +447,18 @@ func (cp *compound) opLock(d *xdr.Decoder, e *xdr.Encoder) Status {
 	if st := cp.needFH(); st != OK {
 		return st
 	}
+	var write bool
 	switch lockType {
 	case lockTypeRead, lockTypeReadW:
 	case lockTypeWrite, lockTypeWriteW:
-		return ErrOpenMode
+		write = true
 	default:
 		return ErrInval
 	}
 	if st := checkLockRange(off, length); st != OK {
 		return st
 	}
+	start, end := off, lockEnd(off, length)
 
 	m := cp.m
 	m.mu.Lock()
@@ -449,6 +473,13 @@ func (cp *compound) opLock(d *xdr.Decoder, e *xdr.Encoder) Status {
 		o, ok := st.(*openState)
 		if !ok || !bytes.Equal(o.fh, cp.curFH) {
 			return ErrBadStateID
+		}
+		if write && o.access&shareAccessWrite == 0 {
+			return ErrOpenMode
+		}
+		if c, r := m.lockConflictLocked(o.key.fh, cl.id, string(lockOwner), start, end, write); c != nil {
+			encodeLockDenied(e, c, r)
+			return ErrDenied
 		}
 		key := lockKey{owner: string(lockOwner), fh: o.key.fh}
 		l = cl.locks[key]
@@ -473,7 +504,15 @@ func (cp *compound) opLock(d *xdr.Decoder, e *xdr.Encoder) Status {
 		if !ok || !bytes.Equal(l.open.fh, cp.curFH) {
 			return ErrBadStateID
 		}
+		if write && l.open.access&shareAccessWrite == 0 {
+			return ErrOpenMode
+		}
+		if c, r := m.lockConflictLocked(l.key.fh, cl.id, l.key.owner, start, end, write); c != nil {
+			encodeLockDenied(e, c, r)
+			return ErrDenied
+		}
 	}
+	m.addLockRangeLocked(l, start, end, write)
 	l.seqid++
 	nsid := stateID{seqid: l.seqid, other: l.other}
 	cp.curSID = &nsid
@@ -485,8 +524,8 @@ func (cp *compound) opLockT(d *xdr.Decoder, e *xdr.Encoder) Status {
 	lockType := d.Uint32()
 	off := d.Uint64()
 	length := d.Uint64()
-	d.Uint64() // lock owner's client ID
-	d.Opaque(maxOpaque)
+	d.Uint64() // lock owner's client ID; the session's is used instead
+	owner := d.Opaque(maxOpaque)
 	if st := decodeErr(d); st != OK {
 		return st
 	}
@@ -496,9 +535,18 @@ func (cp *compound) opLockT(d *xdr.Decoder, e *xdr.Encoder) Status {
 	if lockType < lockTypeRead || lockType > lockTypeWriteW {
 		return ErrInval
 	}
-	// Read locks never conflict. Conflicts between a hypothetical write
-	// lock test and other owners' read locks aren't tracked.
-	return checkLockRange(off, length)
+	if st := checkLockRange(off, length); st != OK {
+		return st
+	}
+	write := lockType == lockTypeWrite || lockType == lockTypeWriteW
+	m := cp.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c, r := m.lockConflictLocked(string(cp.curFH), cp.cl.id, string(owner), off, lockEnd(off, length), write); c != nil {
+		encodeLockDenied(e, c, r)
+		return ErrDenied
+	}
+	return OK
 }
 
 func (cp *compound) opLockU(d *xdr.Decoder, e *xdr.Encoder) Status {
@@ -527,6 +575,7 @@ func (cp *compound) opLockU(d *xdr.Decoder, e *xdr.Encoder) Status {
 	if !ok || !bytes.Equal(l.open.fh, cp.curFH) {
 		return ErrBadStateID
 	}
+	l.ranges = cutRange(l.ranges, off, lockEnd(off, length))
 	l.seqid++
 	nsid := stateID{seqid: l.seqid, other: l.other}
 	cp.curSID = &nsid
@@ -591,6 +640,7 @@ func (cp *compound) opFreeStateID(d *xdr.Decoder, e *xdr.Encoder) Status {
 		delete(m.states, st.other)
 		delete(st.client.locks, st.key)
 		delete(st.open.locks, st)
+		m.dropLocksLocked(st)
 	case *openState:
 		if st.client != cp.cl {
 			return ErrBadStateID

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tailscale/nfsv4"
+	"github.com/thisisikiii/fleetnfs"
 )
 
 func devIno(fi fs.FileInfo) (dev, ino uint64) {

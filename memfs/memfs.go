@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/nodefs"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/nodefs"
 )
 
 // FS is an in-memory filesystem. It embeds the *nodefs.FS that serves it,

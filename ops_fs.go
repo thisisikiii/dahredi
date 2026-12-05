@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tailscale/nfsv4/internal/oncrpc"
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 func (cp *compound) opPutRootFH(d *xdr.Decoder, e *xdr.Encoder) Status {

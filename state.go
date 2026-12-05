@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tailscale/nfsv4/internal/oncrpc"
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 type sessionID [sessionIDSize]byte
@@ -134,6 +134,7 @@ type lockState struct {
 	client *client
 	key    lockKey
 	open   *openState
+	ranges []lockRange // held byte ranges
 }
 
 // delegState is a granted read delegation on a file or directory.
@@ -201,6 +202,7 @@ type stateManager struct {
 	states     map[stateOther]any // *openState, *lockState, or *delegState
 	delegsByFH map[string]map[*delegState]bool
 	recalling  map[string]int // filehandle → number of in-progress recalls
+	lockers    map[string]map[*lockState]bool // filehandle → lock states holding ranges
 	nextID     uint64
 
 	invalEpoch uint64 // number of Recall starts and releases
@@ -223,6 +225,7 @@ func newStateManager(s *Server) *stateManager {
 		states:     make(map[stateOther]any),
 		delegsByFH: make(map[string]map[*delegState]bool),
 		recalling:  make(map[string]int),
+		lockers:    make(map[string]map[*lockState]bool),
 	}
 }
 
@@ -294,6 +297,7 @@ func (m *stateManager) destroyClientLocked(cl *client) {
 	}
 	for _, l := range cl.locks {
 		delete(m.states, l.other)
+		m.dropLocksLocked(l)
 	}
 	for _, d := range cl.delegs {
 		m.removeDelegLocked(d)

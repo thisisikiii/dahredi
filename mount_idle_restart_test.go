@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/internal/testfs"
-	"github.com/tailscale/nfsv4/memfs"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/internal/testfs"
+	"github.com/thisisikiii/fleetnfs/memfs"
 )
 
 const idleDeep = "deep/l1/l2/l3/l4/l5/l6/l7/l8"

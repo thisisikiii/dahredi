@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/nodefs"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/nodefs"
 )
 
 // Options are options for New.

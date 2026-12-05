@@ -20,9 +20,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/memfs"
-	"github.com/tailscale/nfsv4/osfs"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/memfs"
+	"github.com/thisisikiii/fleetnfs/osfs"
 )
 
 var (
@@ -86,7 +86,7 @@ Mount with:
 func newDemo() *memfs.FS {
 	m := memfs.New()
 	m.WriteFile("README", []byte(strings.TrimSpace(`
-This is a demo filesystem served by github.com/tailscale/nfsv4.
+This is a demo filesystem served by github.com/thisisikiii/fleetnfs.
 
 immutable/ never changes, so clients are given delegations to cache it
 forever. live/clock.txt changes every few seconds; clients holding a

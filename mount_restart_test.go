@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/memfs"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/memfs"
 )
 
 // deepDir is a directory path too long to encode verbatim in a

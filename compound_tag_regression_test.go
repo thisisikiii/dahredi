@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/tailscale/nfsv4"
-	"github.com/tailscale/nfsv4/internal/testfs"
-	"github.com/tailscale/nfsv4/internal/xdr"
+	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/fleetnfs/internal/testfs"
+	"github.com/thisisikiii/fleetnfs/internal/xdr"
 )
 
 func TestFSConformanceCompoundTag(t *testing.T) {
