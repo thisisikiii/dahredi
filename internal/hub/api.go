@@ -24,7 +24,7 @@ import (
 func (h *Hub) Handler() http.Handler {
 	m := http.NewServeMux()
 	ui, _ := fs.Sub(uiFiles, "ui")
-	m.Handle("GET /", http.FileServerFS(ui))
+	m.Handle("/", http.FileServerFS(ui))
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"ok": "true", "version": version.Version})
 	})

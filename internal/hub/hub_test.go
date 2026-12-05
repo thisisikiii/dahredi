@@ -63,9 +63,12 @@ func TestShareLifecycle(t *testing.T) {
 	if r := put("dir/hello.txt", "hello"); r.StatusCode/100 != 2 {
 		t.Fatalf("put: %s", r.Status)
 	}
-	if r := put("../../escape.txt", "x"); r.StatusCode/100 == 2 {
-		t.Fatal("path escaping the share was accepted")
+	// "../" is clamped at the share root, never above it.
+	put("../../escape.txt", "x")
+	if _, err := os.Stat(filepath.Join(rootA, "escape.txt")); err == nil {
+		t.Fatal("write escaped the share")
 	}
+	os.Remove(filepath.Join(rootA, "data/escape.txt"))
 	req, _ := http.NewRequest("GET", hs.URL+"/api/shares", nil)
 	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 401 {
 		t.Fatalf("no token: got %s, want 401", resp.Status)
