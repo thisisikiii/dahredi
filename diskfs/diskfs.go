@@ -260,6 +260,9 @@ func (e *entry) ioFd(write bool) (int, error) {
 	if err != nil {
 		return -1, err
 	}
+	// Clients read ahead with many parallel READs that arrive slightly out
+	// of order; a larger kernel readahead window keeps the disk streaming.
+	unix.Fadvise(fd, 0, 0, unix.FADV_SEQUENTIAL)
 	if write {
 		e.wfd = fd
 	} else {
