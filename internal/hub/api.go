@@ -294,4 +294,3 @@ func (h *Hub) installScript(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprint(err), 500)
 	}
 }
-

@@ -27,13 +27,13 @@ type SyncRequest struct {
 
 // SyncResult reports one mirror pass.
 type SyncResult struct {
-	Copied  int   `json:"copied"`
-	Bytes   int64 `json:"bytes"`
-	Deleted int   `json:"deleted"`
-	Kept    int   `json:"kept"`
-	Failed  int   `json:"failed"`
+	Copied  int    `json:"copied"`
+	Bytes   int64  `json:"bytes"`
+	Deleted int    `json:"deleted"`
+	Kept    int    `json:"kept"`
+	Failed  int    `json:"failed"`
 	Err     string `json:"err,omitempty"` // first per-file error
-	Millis  int64 `json:"ms"`
+	Millis  int64  `json:"ms"`
 }
 
 // sync mirrors a share from the primary into this node: changed files are

@@ -201,7 +201,7 @@ type stateManager struct {
 	sessions   map[sessionID]*session
 	states     map[stateOther]any // *openState, *lockState, or *delegState
 	delegsByFH map[string]map[*delegState]bool
-	recalling  map[string]int // filehandle → number of in-progress recalls
+	recalling  map[string]int                 // filehandle → number of in-progress recalls
 	lockers    map[string]map[*lockState]bool // filehandle → lock states holding ranges
 	nextID     uint64
 

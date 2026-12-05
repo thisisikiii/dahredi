@@ -59,11 +59,11 @@ type Share struct {
 
 // SyncState is the outcome of the last replica pass.
 type SyncState struct {
-	At      time.Time          `json:"at,omitzero"`
-	OK      bool               `json:"ok"`
-	Err     string             `json:"err,omitempty"`
-	Result  *agent.SyncResult  `json:"result,omitempty"`
-	Running bool               `json:"running"`
+	At      time.Time         `json:"at,omitzero"`
+	OK      bool              `json:"ok"`
+	Err     string            `json:"err,omitempty"`
+	Result  *agent.SyncResult `json:"result,omitempty"`
+	Running bool              `json:"running"`
 }
 
 type state struct {
