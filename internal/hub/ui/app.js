@@ -1,138 +1,346 @@
-// Dahredi hub UI: plain JS, talks to /api with the admin token.
+// Dahredi hub console: plain JS, talks to /api with the admin token.
 const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const fmtBytes = (n) => { if (n == null) return "-"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 1 : 0) + " " + u[i]; };
-const ago = (t) => { if (!t) return "never"; const s = (Date.now() - new Date(t)) / 1000; return s < 60 ? Math.round(s) + "s ago" : s < 3600 ? Math.round(s / 60) + "m ago" : Math.round(s / 3600) + "h ago"; };
+const fmtBytes = (n) => { if (n == null) return "–"; const u = ["B", "KB", "MB", "GB", "TB", "PB"]; let i = 0; while (n >= 1024 && i < 5) { n /= 1024; i++; } return n.toFixed(i && n < 100 ? 1 : 0) + " " + u[i]; };
+const ago = (t) => { if (!t) return "never"; const s = (Date.now() - new Date(t)) / 1000; return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + "m ago" : s < 86400 ? Math.round(s / 3600) + "h ago" : Math.round(s / 86400) + "d ago"; };
+const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
+const plural = (n, w) => `${Number(n).toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 
 let token = localStorage.getItem("dahredi.token") || "";
-let servers = [], shares = [], current = null, cwd = "";
+let servers = [], shares = [], loadedAt = null, current = null, cwd = "", filter = "all";
 
+/* ---------- theme ---------- */
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  $$(".theme-toggle").forEach((b) => { b.innerHTML = icon(t === "dark" ? "sun" : "moon"); b.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme"); b.title = b.getAttribute("aria-label"); });
+}
+$$(".theme-toggle").forEach((b) => b.onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("dahredi.theme", t); applyTheme(t); });
+applyTheme(document.documentElement.dataset.theme);
+
+/* ---------- api ---------- */
 async function api(method, path, body) {
   const r = await fetch(path, { method, headers: { Authorization: "Bearer " + token, ...(body !== undefined && { "Content-Type": "application/json" }) }, body: body !== undefined ? JSON.stringify(body) : undefined });
-  if (r.status === 401) { signOut(); throw new Error("unauthorized"); }
+  if (r.status === 401) { signOut(); throw new Error("Your session ended. Sign in again with the admin token."); }
   if (!r.ok) { let m = r.statusText; try { m = (await r.json()).error || m; } catch {} throw new Error(m); }
   return r.status === 204 ? null : r.headers.get("Content-Type")?.includes("json") ? r.json() : r.text();
 }
-const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { alert(e.message); } };
+function toast(msg, bad) {
+  const t = document.createElement("div");
+  t.className = "toast" + (bad ? " bad" : ""); t.setAttribute("role", bad ? "alert" : "status"); t.textContent = msg;
+  $("#toasts").append(t); setTimeout(() => t.remove(), bad ? 7000 : 3500);
+}
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+async function busy(btn, label, fn) {
+  const html = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<svg class="spin"><use href="#i-reload"/></svg>${label}`;
+  try { return await fn(); } finally { btn.disabled = false; btn.innerHTML = html; }
+}
 
-function signOut() { localStorage.removeItem("dahredi.token"); token = ""; $("#app").hidden = true; $("#login").hidden = false; }
+/* ---------- confirm dialog ---------- */
+function ask({ title, body, ok = "Confirm", typed }) {
+  const d = $("#confirmDlg"), input = $("[data-confirm-typed] input", d);
+  $("[data-confirm-title]", d).textContent = title; $("[data-confirm-body]", d).textContent = body;
+  $("[data-confirm-ok]", d).textContent = ok;
+  $("[data-confirm-typed]", d).hidden = !typed; input.value = "";
+  if (typed) $("[data-confirm-label]", d).textContent = `Type ${typed} to confirm`;
+  d.returnValue = ""; d.showModal(); if (typed) input.focus();
+  return new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "ok" && (!typed || input.value === typed)), { once: true }));
+}
+
+/* ---------- auth ---------- */
+function signOut() { localStorage.removeItem("dahredi.token"); token = ""; $("#app").hidden = true; $("#login").hidden = false; $("#token").focus(); }
 $("#logout").onclick = signOut;
-$("#loginForm").onsubmit = guard(async (e) => {
-  e.preventDefault(); token = $("#token").value.trim();
-  await api("GET", "/api/servers"); localStorage.setItem("dahredi.token", token); start();
-});
-
-document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
-  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
-  for (const t of ["shares", "servers", "mcp"]) $("#tab-" + t).hidden = t !== b.dataset.tab;
-});
-
-async function load() {
-  [servers, shares] = await Promise.all([api("GET", "/api/servers"), api("GET", "/api/shares")]);
-  renderServers(); renderShares();
-}
-
-function serverOptions(sel, withNone, avoidSite) {
-  const opts = servers.map((s) => {
-    const free = s.online ? fmtBytes(s.health.avail) + " free" : "offline";
-    return `<option value="${esc(s.name)}" ${!s.online ? "disabled" : ""}>${esc(s.name)} (${esc(s.site)}, ${free})</option>`;
-  });
-  sel.innerHTML = (withNone ? `<option value="">none</option>` : "") + opts.join("");
-  if (avoidSite !== undefined) { // prefer a server in another site
-    const other = servers.find((s) => s.online && s.site !== avoidSite);
-    sel.value = other ? other.name : "";
-  }
-}
-
-function renderServers() {
-  serverOptions($("#newShare [name=server]"));
-  const p = servers.find((s) => s.name === $("#newShare [name=server]").value);
-  serverOptions($("#newShare [name=replica]"), true, p?.site);
-  $("#servers tbody").innerHTML = servers.map((s) => `<tr>
-    <td>${esc(s.name)}</td><td>${esc(s.site)}</td><td>${esc(s.addr)}</td>
-    <td>${s.online ? `<span class="ok">online</span> <span class="muted">${esc(s.health.version)}</span>` : `<span class="bad">offline</span><div class="muted">${esc(s.error)}</div>`}</td>
-    <td>${s.online ? fmtBytes(s.health.avail) + " / " + fmtBytes(s.health.total) : "-"}</td>
-    <td>${s.online ? s.health.shares : "-"}</td>
-    <td class="actions"><button class="small ghost" data-install="${esc(s.name)}">Install command</button><button class="small danger" data-rm="${esc(s.name)}">Remove</button></td></tr>`).join("");
-}
-$("#newShare [name=server]").onchange = () => {
-  const p = servers.find((s) => s.name === $("#newShare [name=server]").value);
-  serverOptions($("#newShare [name=replica]"), true, p?.site);
+$("#loginForm").onsubmit = async (e) => {
+  e.preventDefault(); const err = $("#loginErr"), btn = e.submitter;
+  token = $("#token").value.trim(); err.hidden = true;
+  try { await busy(btn, "Signing in", () => api("GET", "/api/servers")); localStorage.setItem("dahredi.token", token); $("#token").value = ""; start(); }
+  catch (x) { err.textContent = x.message === "unauthorized" || /session ended/.test(x.message) ? "The hub rejected that token. Check admin.token in the hub's data directory." : x.message; err.hidden = false; $("#login").hidden = false; }
 };
 
-function renderShares() {
-  $("#shares tbody").innerHTML = shares.map((s) => {
-    const sync = !s.replica ? "-" : s.sync.running ? "running" : `<span class="${s.sync.ok ? "ok" : "bad"}">${ago(s.sync.at)}</span>${s.sync.err ? `<div class="muted">${esc(s.sync.err)}</div>` : ""}`;
-    return `<tr><td><a data-open="${esc(s.name)}">${esc(s.name)}</a></td>
-      <td>${esc(s.primary)} <span class="muted">${esc(s.site)}</span></td>
-      <td>${s.replica ? esc(s.replica) + ` <span class="muted">${esc(s.replicaSite)}</span>` : "-"}</td>
-      <td>${fmtBytes(s.bytes)} <span class="muted">${s.files} files</span></td><td>${sync}</td>
-      <td class="actions">${s.replica ? `<button class="small" data-sync="${esc(s.name)}">Sync now</button><button class="small ghost" data-promote="${esc(s.name)}">Promote replica</button>` : ""}
-        <button class="small danger" data-del="${esc(s.name)}">Delete</button></td></tr>`;
-  }).join("") || `<tr><td colspan="6" class="muted">No shares yet. Create one above.</td></tr>`;
+/* ---------- navigation ---------- */
+function go(tab) {
+  $$("[data-tab]").forEach((b) => { b.classList.toggle("on", b.dataset.tab === tab); b.toggleAttribute("aria-current", b.dataset.tab === tab); });
+  $$(".tab").forEach((s) => s.hidden = s.id !== "tab-" + tab);
+  $("#main").scrollTop = 0;
+  if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
+}
+$$("[data-tab]").forEach((b) => b.onclick = () => go(b.dataset.tab));
+
+/* ---------- data ---------- */
+async function load() {
+  [servers, shares] = await Promise.all([api("GET", "/api/servers"), api("GET", "/api/shares")]);
+  loadedAt = Date.now(); render();
+}
+function render() { renderChrome(); renderOverview(); renderShares(); renderNodes(); if (current && !shares.some((s) => s.name === current)) closeDetail(); }
+
+function totals() {
+  const online = servers.filter((s) => s.online);
+  const total = online.reduce((a, s) => a + (s.health.total || 0), 0), avail = online.reduce((a, s) => a + (s.health.avail || 0), 0);
+  const sites = [...new Set(servers.map((s) => s.site))];
+  return { online, total, avail, used: total - avail, sites };
 }
 
-$("#newShare").onsubmit = guard(async (e) => {
-  e.preventDefault(); const f = new FormData(e.target);
-  await api("POST", "/api/shares", { name: f.get("name"), server: f.get("server"), replica: f.get("replica") });
-  e.target.reset(); await load();
-});
+function renderChrome() {
+  const t = totals(), off = servers.length - t.online.length;
+  const pill = $("[data-status]");
+  pill.classList.toggle("bad", off > 0 || !servers.length);
+  pill.lastElementChild.textContent = !servers.length ? "No nodes yet" : off ? `${off} node${off > 1 ? "s" : ""} offline` : "All nodes online";
+  $$("[data-host]").forEach((e) => e.textContent = location.host);
+  const v = t.online[0]?.health.version; $("[data-version]").textContent = v || "";
+  $("[data-count=shares]").textContent = shares.length; $("[data-count=nodes]").textContent = servers.length;
+  const pct = t.total ? (t.used / t.total) * 100 : 0;
+  $("[data-pool-pct]").textContent = pct.toFixed(1) + "%";
+  $("[data-pool-bar]").style.width = pct + "%";
+  $("[data-pool-bar]").parentElement.classList.toggle("hot", pct > 90);
+  $("[data-pool-used]").textContent = fmtBytes(t.used) + " used";
+  $("[data-pool-total]").textContent = fmtBytes(t.total);
+  $("#siteList").innerHTML = t.sites.map((s) => `<option value="${esc(s)}">`).join("");
+}
 
+function renderOverview() {
+  const t = totals(), rep = shares.filter((s) => s.replica), off = servers.filter((s) => !s.online);
+  const healthy = rep.filter((s) => s.sync.ok && !s.sync.err), running = rep.filter((s) => s.sync.running);
+  const lastSync = rep.map((s) => s.sync.at).filter(Boolean).sort().pop();
+  $("[data-summary]").innerHTML = servers.length
+    ? `Serving <b>${plural(shares.length, "share")}</b> from <b>${plural(t.online.length, "online node")}</b> across <b>${plural(t.sites.length, "site")}</b>. ${rep.length ? `${rep.length} of them keep an async replica in another site.` : "No share has a replica yet, so each one has a single copy."}`
+    : `No storage nodes yet. Add one under <b>Storage nodes</b>, run its installer, then create a share.`;
+  $("[data-sites]").textContent = t.sites.length;
+  $("[data-refreshed]").textContent = loadedAt ? new Date(loadedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
+
+  $("[data-kpi-online]").textContent = t.online.length; $("[data-kpi-nodes]").textContent = servers.length;
+  $("[data-kpi-sites]").textContent = plural(t.sites.length, "site");
+  const offEl = $("[data-kpi-offline]");
+  offEl.className = off.length ? "bad" : ""; offEl.textContent = !servers.length ? "Add a node to begin" : off.length ? `Offline: ${off.map((s) => s.name).join(", ")}` : "All nodes answering";
+
+  $("[data-kpi-free]").textContent = fmtBytes(t.avail); $("[data-kpi-total]").textContent = fmtBytes(t.total);
+  $("[data-kpi-seg]").innerHTML = t.total ? t.online.map((s) => `<i style="flex:${(s.health.total - s.health.avail) / t.total}" title="${esc(s.name)}: ${fmtBytes(s.health.total - s.health.avail)} used"></i>`).join("") + `<i class="free" title="Free: ${fmtBytes(t.avail)}"></i>` : `<i class="free"></i>`;
+
+  $("[data-kpi-shares]").textContent = shares.length;
+  $("[data-kpi-bytes]").textContent = fmtBytes(shares.reduce((a, s) => a + (s.bytes || 0), 0));
+  $("[data-kpi-files]").textContent = plural(shares.reduce((a, s) => a + (s.files || 0), 0), "file");
+  $("[data-kpi-rep]").textContent = rep.length; $("[data-kpi-single]").textContent = shares.length - rep.length;
+
+  $("[data-kpi-sync-ok]").textContent = healthy.length; $("[data-kpi-sync-n]").textContent = rep.length;
+  const chip = $("[data-kpi-sync-chip]");
+  chip.textContent = running.length ? "syncing" : rep.length && healthy.length < rep.length ? "attention" : "idle";
+  chip.className = "chip mono" + (rep.length && healthy.length < rep.length && !running.length ? " bad" : "");
+  $("[data-kpi-sync-last]").textContent = rep.length ? (lastSync ? `Last sync ${ago(lastSync)}` : "First sync pending") : "No replicas yet";
+
+  // Sites map
+  const bySite = t.sites.map((site) => ({ site, nodes: servers.filter((s) => s.site === site) }));
+  $("[data-sites-map]").innerHTML = bySite.length ? bySite.map(({ site, nodes }) => `<div class="site">
+      <div class="site-head"><span>${esc(site)}</span><span class="chip plain mono">${plural(nodes.length, "node")}</span></div>
+      ${nodes.map((n) => { const pct = n.online && n.health.total ? ((n.health.total - n.health.avail) / n.health.total) * 100 : 0; return `<div class="node">
+        <div class="node-top"><span class="dot ${n.online ? "" : "bad"}"></span>${esc(n.name)}<span class="mono">${esc(n.addr)}</span></div>
+        ${n.online ? `<div class="meter ${pct > 90 ? "hot" : ""}"><i style="width:${pct}%"></i></div><div class="node-foot"><span>${fmtBytes(n.health.avail)} free</span><span>${plural(n.health.shares, "share")}</span></div>` : `<div class="node-err">Offline${n.error ? ": " + esc(n.error) : ""}</div>`}
+      </div>`; }).join("")}</div>`).join("")
+    : `<div class="empty"><b>No storage nodes yet</b>Add a node with its site and tailnet IP, then run the installer it prints.<button class="btn primary" type="button" data-goto="nodes">${icon("plus")}Add a node</button></div>`;
+
+  // Top shares
+  $("[data-top-shares]").innerHTML = shares.length ? shares.slice().sort((a, b) => (b.bytes || 0) - (a.bytes || 0)).slice(0, 6).map((s) => `<button class="mini" type="button" data-open="${esc(s.name)}">
+      <span class="mini-top"><span class="dot ${shareDot(s)}"></span>${esc(s.name)}${s.replica ? `<span class="chip mono">replica</span>` : `<span class="chip plain mono">1 copy</span>`}</span>
+      <span class="mini-sub">${esc(s.primary)} · ${esc(s.site)}${s.replica ? ` → ${esc(s.replica)} · ${esc(s.replicaSite)}` : ""} · ${fmtBytes(s.bytes)}</span></button>`).join("")
+    : `<div class="empty"><b>No shares yet</b>A share is a directory on one node that apps mount over NFS.<button class="btn primary" type="button" data-new-share>${icon("plus")}New share</button></div>`;
+}
+
+const shareDot = (s) => (s.replica && (s.sync.err || (s.sync.at && !s.sync.ok)) ? "bad" : s.sync.running ? "pulse" : "");
+function syncCell(s) {
+  if (!s.replica) return `<span class="dim">–</span>`;
+  if (s.sync.running) return `<span class="chip"><span class="dot pulse"></span>syncing</span>`;
+  const bad = s.sync.err || (s.sync.at && !s.sync.ok);
+  return `<span class="chip ${bad ? "bad" : ""}">${s.sync.at ? ago(s.sync.at) : "pending"}</span>${s.sync.err ? `<div class="cell-sub" style="color:var(--danger)">${esc(s.sync.err)}</div>` : ""}`;
+}
+function shareActions(s) {
+  const n = esc(s.name);
+  return `<button class="btn sm" type="button" data-mount="${n}">Mount</button>
+    ${s.replica ? `<button class="btn sm" type="button" data-sync="${n}">${icon("reload")}Sync now</button><button class="btn sm" type="button" data-promote="${n}">Promote replica</button>` : ""}
+    <button class="btn sm danger" type="button" data-del="${n}">Delete</button>`;
+}
+function visibleShares() {
+  const q = $("#shareFilter").value.trim().toLowerCase();
+  return shares.filter((s) => (filter === "all" || (filter === "rep") === !!s.replica) && (!q || [s.name, s.primary, s.site, s.replica, s.replicaSite].some((v) => v && v.toLowerCase().includes(q))));
+}
+function renderShares() {
+  const list = visibleShares();
+  const none = shares.length ? `No share matches this filter.` : `No shares yet. Create one with <b>New share</b>.`;
+  $("#sharesBody").innerHTML = list.map((s) => `<tr class="${current === s.name ? "sel" : ""}">
+      <td><div class="cell-main"><span class="dot ${shareDot(s)}"></span><button class="share-name" type="button" data-open="${esc(s.name)}">${esc(s.name)}</button></div><div class="cell-sub">/${esc(s.name)}</div></td>
+      <td><div class="cell-main">${esc(s.primary)}</div><div class="cell-sub">${esc(s.site)}</div></td>
+      <td>${s.replica ? `<div class="cell-main">${esc(s.replica)}</div><div class="cell-sub">${esc(s.replicaSite)}</div>` : replicaPicker(s)}</td>
+      <td class="num mono">${fmtBytes(s.bytes)}<div class="cell-sub">${plural(s.files || 0, "file")}</div></td>
+      <td>${syncCell(s)}</td>
+      <td><div class="actions">${shareActions(s)}</div></td></tr>`).join("") || `<tr><td colspan="6"><div class="empty">${none}</div></td></tr>`;
+  $("#sharesCards").innerHTML = list.map((s) => `<div class="card rcard">
+      <div class="row-between"><span class="cell-main"><span class="dot ${shareDot(s)}"></span><button class="share-name" type="button" data-open="${esc(s.name)}">${esc(s.name)}</button></span>${syncCell(s)}</div>
+      <dl><dt>Stored on</dt><dd>${esc(s.primary)} · ${esc(s.site)}</dd><dt>Replica</dt><dd>${s.replica ? `${esc(s.replica)} · ${esc(s.replicaSite)}` : replicaPicker(s)}</dd><dt>Used</dt><dd>${fmtBytes(s.bytes)} · ${plural(s.files || 0, "file")}</dd></dl>
+      <div class="actions">${shareActions(s)}</div></div>`).join("") || `<div class="empty">${none}</div>`;
+}
+function replicaPicker(s) {
+  const others = servers.filter((x) => x.online && x.name !== s.primary);
+  if (!others.length) return `<span class="dim">–</span>`;
+  return `<select class="mono" data-set-replica="${esc(s.name)}" aria-label="Add a replica for ${esc(s.name)}" style="height:30px;font-size:12px;max-width:200px"><option value="">Add replica…</option>${others.map((x) => `<option value="${esc(x.name)}">${esc(x.name)} · ${esc(x.site)}${x.site === s.site ? " (same site)" : ""}</option>`).join("")}</select>`;
+}
+
+function renderNodes() {
+  const rows = servers.map((s) => {
+    const pct = s.online && s.health.total ? ((s.health.total - s.health.avail) / s.health.total) * 100 : 0;
+    return { s, pct, status: s.online ? `<span class="chip"><span class="dot"></span>online</span> <span class="cell-sub">${esc(s.health.version)}</span>` : `<span class="chip bad"><span class="dot bad"></span>offline</span>${s.error ? `<div class="cell-sub" style="color:var(--danger)">${esc(s.error)}</div>` : ""}`,
+      cap: s.online ? `<div class="cap"><div class="meter ${pct > 90 ? "hot" : ""}"><i style="width:${pct}%"></i></div><span>${fmtBytes(s.health.avail)} free of ${fmtBytes(s.health.total)}</span></div>` : `<span class="dim">–</span>`,
+      acts: `<button class="btn sm" type="button" data-install="${esc(s.name)}">Install command</button><button class="btn sm danger" type="button" data-rm="${esc(s.name)}">Remove</button>` };
+  });
+  $("#nodesBody").innerHTML = rows.map(({ s, status, cap, acts }) => `<tr>
+      <td><div class="cell-main">${esc(s.name)}</div></td><td>${esc(s.site)}</td><td class="mono">${esc(s.addr)}</td>
+      <td>${status}</td><td>${cap}</td><td class="num mono">${s.online ? s.health.shares : "–"}</td>
+      <td><div class="actions">${acts}</div></td></tr>`).join("") || `<tr><td colspan="7"><div class="empty">No nodes yet. Add one above.</div></td></tr>`;
+  $("#nodesCards").innerHTML = rows.map(({ s, status, cap, acts }) => `<div class="card rcard">
+      <div class="row-between"><span class="cell-main">${esc(s.name)}</span>${status}</div>
+      <dl><dt>Site</dt><dd>${esc(s.site)}</dd><dt>Address</dt><dd>${esc(s.addr)}</dd><dt>Shares</dt><dd>${s.online ? s.health.shares : "–"}</dd></dl>
+      ${cap}<div class="actions">${acts}</div></div>`).join("") || `<div class="empty">No nodes yet. Add one above.</div>`;
+}
+
+/* ---------- shares: filter, create ---------- */
+$("#shareFilter").oninput = renderShares;
+$$("[data-filter]").forEach((b) => b.onclick = () => { filter = b.dataset.filter; $$("[data-filter]").forEach((x) => x.classList.toggle("on", x === b)); renderShares(); });
+
+const dlg = $("#newShareDlg"), form = $("#newShare");
+function fillShareSelects() {
+  const online = servers.filter((s) => s.online), srv = form.server, rep = form.replica;
+  const keep = srv.value;
+  srv.innerHTML = online.map((s) => `<option value="${esc(s.name)}">${esc(s.name)} · ${esc(s.site)} · ${fmtBytes(s.health.avail)} free</option>`).join("") || `<option value="">No node is online</option>`;
+  if (online.some((s) => s.name === keep)) srv.value = keep;
+  const p = online.find((s) => s.name === srv.value);
+  const others = online.filter((s) => s.name !== srv.value);
+  rep.innerHTML = `<option value="">None (single copy)</option>` + others.map((s) => `<option value="${esc(s.name)}">${esc(s.name)} · ${esc(s.site)}${s.site === p?.site ? " (same site)" : ""}</option>`).join("");
+  rep.value = others.find((s) => s.site !== p?.site)?.name || "";
+  preview();
+}
+function preview() {
+  const p = servers.find((s) => s.name === form.server.value), n = form.name.value || "app-data";
+  $("[data-preview]", form).textContent = p ? `sudo mount -t nfs4 -o vers=4.2,port=2049,addr=${p.addr} ${p.addr}:/${n} /mnt/${n}` : "Start a node first.";
+}
+form.server.onchange = fillShareSelects; form.name.oninput = preview;
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-new-share]")) { form.reset(); $(".form-err", form).hidden = true; fillShareSelects(); dlg.showModal(); form.name.focus(); }
+  const g = e.target.closest("[data-goto]"); if (g) go(g.dataset.goto);
+  const c = e.target.closest("[data-close]"); if (c) c.closest("dialog").close();
+});
+form.onsubmit = async (e) => {
+  if (e.submitter?.value !== "create") return;
+  e.preventDefault(); const err = $(".form-err", form); err.hidden = true;
+  try {
+    await busy(e.submitter, "Creating", () => api("POST", "/api/shares", { name: form.name.value, server: form.server.value, replica: form.replica.value }));
+    toast(`Share ${form.name.value} created on ${form.server.value}`); dlg.close(); await load(); go("shares");
+  } catch (x) { err.textContent = x.message; err.hidden = false; }
+};
+$$("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
+
+/* ---------- mount helper ---------- */
+const snipTitles = { command: "Mount on a Linux host (over the tailnet)", fstab: "Add to /etc/fstab", docker: "Create a Docker volume", compose: "docker compose / stack volume" };
+let mountShare = null;
+function showSnip(k) {
+  $$("[data-snip]").forEach((b) => { b.classList.toggle("on", b.dataset.snip === k); b.setAttribute("aria-selected", b.dataset.snip === k); });
+  $("[data-snip-title]").textContent = snipTitles[k]; $("#snipCode").textContent = mountShare.mount[k];
+}
+$$("[data-snip]").forEach((b) => b.onclick = () => showSnip(b.dataset.snip));
+
+/* ---------- nodes ---------- */
 $("#newServer").onsubmit = guard(async (e) => {
   e.preventDefault(); const f = new FormData(e.target);
-  const r = await api("POST", "/api/servers", { name: f.get("name"), site: f.get("site"), addr: f.get("addr") });
-  showInstall(r.server.name, r.install); e.target.reset(); await load();
+  const r = await busy(e.submitter, "Adding", () => api("POST", "/api/servers", { name: f.get("name"), site: f.get("site"), addr: f.get("addr") }));
+  showInstall(r.server.name, r.install); e.target.reset(); toast(`Node ${r.server.name} added. Run the installer on it.`); await load();
 });
 function showInstall(name, cmd) {
-  $("#installOut").hidden = false;
-  $("#installOut").textContent = `Run this on ${name} as root:\n\n${cmd}`;
+  const o = $("#installOut"); o.hidden = false;
+  o.innerHTML = `<div class="code-head"><span>Run on <code>${esc(name)}</code> as root. The token in it is shown once here; keep it out of chats and tickets.</span><button class="btn sm primary" type="button" data-copy="#installCmd">${icon("copy")}Copy</button></div><pre id="installCmd"></pre>`;
+  $("#installCmd").textContent = cmd; o.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+/* ---------- delegated actions ---------- */
 document.body.addEventListener("click", guard(async (e) => {
-  const d = e.target.dataset;
-  if (d.install) { const r = await api("GET", `/api/servers/${d.install}/install`); showInstall(d.install, r.install); }
-  else if (d.rm) { if (confirm(`Remove server ${d.rm} from Dahredi? Its data stays on the machine.`)) { await api("DELETE", `/api/servers/${d.rm}`); await load(); } }
-  else if (d.sync) { e.target.disabled = true; e.target.textContent = "Syncing..."; await api("POST", `/api/shares/${d.sync}/sync`); await load(); }
-  else if (d.promote) { if (confirm(`Make ${d.promote}'s replica the primary? Clients must remount from the new server.`)) { await api("POST", `/api/shares/${d.promote}/promote`); await load(); } }
-  else if (d.del) { const n = prompt(`This deletes share ${d.del} and all its data on both servers. Type the share name to confirm.`); if (n === d.del) { await api("DELETE", `/api/shares/${d.del}?confirm=${encodeURIComponent(n)}`); if (current === d.del) { current = null; $("#detail").hidden = true; } await load(); } }
-  else if (d.open) { await openShare(d.open, ""); }
-  else if (d.dir !== undefined) { await openShare(current, d.dir); }
-  else if (d.view !== undefined) { const t = await api("GET", `/api/shares/${current}/file?path=${encodeURIComponent(d.view)}`); $("#viewer").textContent = typeof t === "string" ? t : JSON.stringify(t, null, 2); }
-  else if (d.rmfile !== undefined) { if (confirm(`Delete ${d.rmfile}?`)) { await api("DELETE", `/api/shares/${current}/file?path=${encodeURIComponent(d.rmfile)}&recursive=1`); await openShare(current, cwd); } }
+  const el = e.target.closest("[data-copy],[data-mount],[data-sync],[data-promote],[data-del],[data-install],[data-rm],[data-open],[data-dir],[data-view],[data-rmfile]");
+  if (!el) return; const d = el.dataset;
+  if (d.copy) { await navigator.clipboard.writeText($(d.copy).textContent); toast("Copied"); }
+  else if (d.mount) { mountShare = shares.find((s) => s.name === d.mount); $("[data-mount-title]").textContent = "/" + mountShare.name; $("[data-mount-sub]").textContent = `Served by ${mountShare.primary} (${mountShare.site}) at ${servers.find((s) => s.name === mountShare.primary)?.addr || "?"}:2049`; showSnip("command"); $("#mountDlg").showModal(); }
+  else if (d.sync) { const r = await busy(el, "Syncing", () => api("POST", `/api/shares/${d.sync}/sync`)); toast(`Synced ${d.sync}${r?.result ? `: ${r.result.copied} copied, ${r.result.deleted ?? 0} deleted` : ""}`); await load(); }
+  else if (d.promote) {
+    const s = shares.find((x) => x.name === d.promote);
+    if (await ask({ title: `Promote ${s.replica} for ${s.name}?`, body: `${s.replica} (${s.replicaSite}) becomes the primary. If ${s.primary} still answers, the hub runs a final sync first. Apps must remount from ${s.replica}.`, ok: "Promote replica" })) {
+      await busy(el, "Promoting", () => api("POST", `/api/shares/${d.promote}/promote`)); toast(`${s.replica} is now the primary for ${s.name}`); await load();
+    }
+  }
+  else if (d.del) {
+    if (await ask({ title: `Delete share ${d.del}?`, body: "This deletes the share and every file in it, on the primary and on the replica. It cannot be undone.", ok: "Delete share", typed: d.del })) {
+      await api("DELETE", `/api/shares/${d.del}?confirm=${encodeURIComponent(d.del)}`); if (current === d.del) closeDetail(); toast(`Share ${d.del} deleted`); await load();
+    }
+  }
+  else if (d.install) { const r = await api("GET", `/api/servers/${d.install}/install`); showInstall(d.install, r.install); }
+  else if (d.rm) {
+    if (await ask({ title: `Remove node ${d.rm}?`, body: "The hub forgets this node. Its data stays on the machine and its service keeps running until you stop it.", ok: "Remove node" })) {
+      await api("DELETE", `/api/servers/${d.rm}`); toast(`Node ${d.rm} removed`); await load();
+    }
+  }
+  else if (d.open) { go("shares"); await openShare(d.open, ""); $("#detail").scrollIntoView({ behavior: "smooth", block: "start" }); }
+  else if (d.dir !== undefined) await openShare(current, d.dir);
+  else if (d.view !== undefined) { const t = await api("GET", `/api/shares/${current}/file?path=${encodeURIComponent(d.view)}`); const v = $("#viewer"); v.hidden = false; v.textContent = typeof t === "string" ? t : JSON.stringify(t, null, 2); }
+  else if (d.rmfile !== undefined) {
+    if (await ask({ title: `Delete ${d.rmfile}?`, body: "Folders are deleted with everything inside. The replica drops it at the next sync.", ok: "Delete" })) {
+      await api("DELETE", `/api/shares/${current}/file?path=${encodeURIComponent(d.rmfile)}&recursive=1`); toast(`Deleted ${d.rmfile}`); await openShare(current, cwd);
+    }
+  }
+}));
+document.body.addEventListener("change", guard(async (e) => {
+  const name = e.target.dataset?.setReplica; if (!name || !e.target.value) return;
+  await api("PATCH", `/api/shares/${name}`, { replica: e.target.value }); toast(`Replica set on ${e.target.value}. First sync started.`); await load();
 }));
 
+/* ---------- share detail ---------- */
+function closeDetail() { current = null; $("#detail").hidden = true; renderShares(); }
 async function openShare(name, path) {
   const s = shares.find((x) => x.name === name); if (!s) return;
-  current = name; cwd = path;
-  const ents = await api("GET", `/api/shares/${name}/ls?path=${encodeURIComponent(path)}`) || [];
-  const join = (n) => (path ? path + "/" : "") + n;
-  const up = path ? `<tr><td><a data-dir="${esc(path.split("/").slice(0, -1).join("/"))}">..</a></td><td></td><td></td><td></td></tr>` : "";
-  $("#detail").hidden = false;
-  $("#detail").innerHTML = `<h2>${esc(name)} <span class="muted">on ${esc(s.primary)} (${esc(s.site)})</span></h2>
-    <p class="muted">Mount on a Linux host:</p><pre>${esc(s.mount.command)}</pre>
-    <p class="muted">/etc/fstab:</p><pre>${esc(s.mount.fstab)}</pre>
-    <p class="muted">Docker volume:</p><pre>${esc(s.mount.docker)}</pre>
-    <p class="muted">docker compose:</p><pre>${esc(s.mount.compose)}</pre>
-    <h2>Files: /${esc(path)}</h2>
-    <form id="upload" class="row"><input type="file" name="f" required><button class="small">Upload here</button></form>
-    <table class="files"><tbody>${up}${ents.map((e) => `<tr>
-      <td>${e.type === "dir" ? `<a data-dir="${esc(join(e.name))}">${esc(e.name)}/</a>` : `<a data-view="${esc(join(e.name))}">${esc(e.name)}</a>`}</td>
-      <td class="muted">${e.type === "dir" ? "" : fmtBytes(e.size)}</td><td class="muted">${new Date(e.mtime * 1000).toLocaleString()}</td>
-      <td><button class="small danger" data-rmfile="${esc(join(e.name))}">Delete</button></td></tr>`).join("")}</tbody></table>
-    <pre id="viewer"></pre>`;
+  current = name; cwd = path; renderShares();
+  const box = $("#detail"); box.hidden = false;
+  if (!box.dataset.share || box.dataset.share !== name) box.innerHTML = `<div class="skel" style="width:40%"></div>`;
+  box.dataset.share = name;
+  const ents = (await api("GET", `/api/shares/${name}/ls?path=${encodeURIComponent(path)}`)) || [];
+  const join = (n) => (path ? path + "/" : "") + n, parts = path ? path.split("/") : [];
+  ents.sort((a, b) => (a.type === "dir") === (b.type === "dir") ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1);
+  box.innerHTML = `<div class="detail-head">
+      <div><h2 class="mono">${esc(name)}</h2><p class="dim" style="font-size:12px">Stored on ${esc(s.primary)} (${esc(s.site)})${s.replica ? `, replica on ${esc(s.replica)} (${esc(s.replicaSite)})` : ", single copy"}</p></div>
+      <div class="actions"><button class="btn sm" type="button" data-mount="${esc(name)}">Mount commands</button><button class="icon-btn" type="button" id="closeDetail" aria-label="Close files">${icon("x")}</button></div></div>
+    <div class="files-bar">
+      <nav class="crumbs" aria-label="Path"><button type="button" data-dir="">/${esc(name)}</button>${parts.map((p, i) => `/<button type="button" data-dir="${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join("")}</nav>
+      <form id="upload" class="upload"><input type="file" name="f" required aria-label="File to upload"><button class="btn sm primary">Upload here</button></form>
+    </div>
+    <div class="files"><table class="tbl"><thead><tr><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody>
+      ${path ? `<tr><td colspan="4"><button class="fname" type="button" data-dir="${esc(parts.slice(0, -1).join("/"))}">${icon("up")}..</button></td></tr>` : ""}
+      ${ents.map((e) => `<tr>
+        <td>${e.type === "dir" ? `<button class="fname" type="button" data-dir="${esc(join(e.name))}">${icon("folder")}${esc(e.name)}/</button>` : `<button class="fname" type="button" data-view="${esc(join(e.name))}">${icon("file")}${esc(e.name)}</button>`}</td>
+        <td class="num mono dim">${e.type === "dir" ? "" : fmtBytes(e.size)}</td>
+        <td class="mono dim" style="font-size:12px">${new Date(e.mtime * 1000).toLocaleString()}</td>
+        <td><div class="actions"><button class="btn sm danger" type="button" data-rmfile="${esc(join(e.name))}">Delete</button></div></td></tr>`).join("")}
+      ${!ents.length ? `<tr><td colspan="4"><div class="empty">This folder is empty. Upload a file, or mount the share and write to it.</div></td></tr>` : ""}
+    </tbody></table></div>
+    <pre id="viewer" class="code" hidden></pre>`;
+  $("#closeDetail").onclick = closeDetail;
   $("#upload").onsubmit = guard(async (ev) => {
     ev.preventDefault(); const file = ev.target.f.files[0];
-    const r = await fetch(`/api/shares/${name}/file?path=${encodeURIComponent(join(file.name))}`, { method: "PUT", headers: { Authorization: "Bearer " + token }, body: file });
-    if (!r.ok) throw new Error(await r.text());
-    await openShare(name, path);
+    await busy(ev.submitter, "Uploading", async () => {
+      const r = await fetch(`/api/shares/${name}/file?path=${encodeURIComponent(join(file.name))}`, { method: "PUT", headers: { Authorization: "Bearer " + token }, body: file });
+      if (!r.ok) throw new Error((await r.text()) || r.statusText);
+    });
+    toast(`Uploaded ${file.name}`); await openShare(name, path);
   });
 }
 
+/* ---------- refresh, start ---------- */
+$("#reloadBtn").onclick = guard(async (e) => { await busy(e.currentTarget, "Refreshing", load); toast("Status refreshed"); });
 function start() {
   $("#login").hidden = true; $("#app").hidden = false;
   $("#mcpUrl").textContent = location.origin + "/mcp";
   $("#mcpUrlTok").textContent = location.origin + "/mcp/<admin-token>";
-  load().catch((e) => alert(e.message));
+  go(["overview", "shares", "nodes", "mcp"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview");
+  $("[data-sites-map]").innerHTML = `<div class="skel"></div><div class="skel" style="width:70%"></div>`;
+  load().catch((e) => toast(e.message, true));
 }
 token ? start() : signOut();
-setInterval(() => { if (token && !document.hidden) load().catch(() => {}); }, 15000);
+setInterval(() => { if (token && !document.hidden && !$("dialog[open]")) load().catch(() => {}); }, 15000);

@@ -3,67 +3,270 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dahredi</title>
+<title>Dahredi · NFS storage across sites</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem("dahredi.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Ccircle cx='22' cy='22' r='20' fill='%230A4D78'/%3E%3Cpath d='M5 27.5C8.5 24.5 12.5 19.5 17.5 19.5C21.5 19.5 23.2 22.4 20.5 24.5C17.8 26.6 15.8 24.2 16.5 22.6C13.2 23.2 11.5 26.8 14.5 29.5C17.5 32.2 24.5 31.8 29.5 27.5C33.2 24.3 36.2 22.8 39.5 23.2C37.5 33.2 30.4 40 22 40C13.2 40 6.2 34.4 5 27.5Z' fill='%239BD8F4'/%3E%3C/svg%3E">
 </head>
 <body>
-<header>
-  <h1>Dahredi</h1>
-  <nav>
-    <button data-tab="shares" class="on">Shares</button>
-    <button data-tab="servers">Servers</button>
-    <button data-tab="mcp">MCP</button>
-  </nav>
-  <button id="logout" class="ghost">Sign out</button>
-</header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#0A4D78"/><path d="M25 11.5C26.2 10.2 28.5 10.2 29.5 11.6C31.2 11.3 32.8 12.4 32.8 13.9C32.8 15.3 31.5 16.2 29.8 16.2H23.5C22.2 16.2 21.3 15.3 21.5 14.1C21.7 12.9 23.1 12.3 24.4 12.6" fill="#9BD8F4"/><path d="M5 27.5C8.5 24.5 12.5 19.5 17.5 19.5C21.5 19.5 23.2 22.4 20.5 24.5C17.8 26.6 15.8 24.2 16.5 22.6C13.2 23.2 11.5 26.8 14.5 29.5C17.5 32.2 24.5 31.8 29.5 27.5C33.2 24.3 36.2 22.8 39.5 23.2C37.5 33.2 30.4 40 22 40C13.2 40 6.2 34.4 5 27.5Z" fill="#9BD8F4"/><path d="M9.5 33.5C13.5 31.2 17.5 27.5 22.5 28.5C26.8 29.4 31.2 27.8 35.8 24.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="14" cy="17" r="1.4" fill="#FFFFFF"/><circle cx="18.5" cy="15" r="1" fill="#9BD8F4"/></symbol>
+  <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-shares" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6"/><path d="m9 14 3-3 3 3"/></symbol>
+  <symbol id="i-nodes" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></symbol>
+  <symbol id="i-mcp" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+</svg>
 
-<section id="login" hidden>
-  <form id="loginForm" class="card">
-    <h2>Sign in</h2>
-    <label>Admin token <input id="token" type="password" autocomplete="current-password" required></label>
-    <p class="muted">The token is in <code>admin.token</code> in the hub's data directory.</p>
-    <button>Sign in</button>
+<!-- Sign in -->
+<section id="login" class="login seigaiha" hidden>
+  <form id="loginForm" class="card login-card">
+    <div class="brand"><svg class="mark"><use href="#mark"/></svg><div><b>dahredi</b><small>NFS storage across sites</small></div></div>
+    <h1>Sign in to the hub</h1>
+    <label class="field">Admin token<input id="token" type="password" autocomplete="current-password" spellcheck="false" required></label>
+    <p class="hint">The hub writes it to <code>admin.token</code> in its data directory on first start.</p>
+    <p id="loginErr" class="form-err" role="alert" hidden></p>
+    <button class="btn primary block">Sign in</button>
   </form>
+  <button class="icon-btn theme-toggle floating" type="button" aria-label="Switch theme"><svg><use href="#i-moon"/></svg></button>
 </section>
 
-<main id="app" hidden>
-  <section id="tab-shares">
-    <form id="newShare" class="card row">
-      <label>Name <input name="name" pattern="[a-z0-9][a-z0-9-]{0,39}" placeholder="app-data" required></label>
-      <label>Store on <select name="server" required></select></label>
-      <label>Replica <select name="replica"></select></label>
-      <button>Create share</button>
-    </form>
-    <table id="shares"><thead><tr>
-      <th>Share</th><th>Stored on</th><th>Replica</th><th>Used</th><th>Last sync</th><th></th>
-    </tr></thead><tbody></tbody></table>
-    <div id="detail" class="card" hidden></div>
-  </section>
-
-  <section id="tab-servers" hidden>
-    <form id="newServer" class="card row">
-      <label>Name <input name="name" pattern="[a-z0-9][a-z0-9-]{0,39}" required></label>
-      <label>Site <input name="site" placeholder="site-a" required></label>
-      <label>Tailnet IP <input name="addr" placeholder="100.x.y.z" required></label>
-      <button>Add server</button>
-    </form>
-    <pre id="installOut" hidden></pre>
-    <table id="servers"><thead><tr>
-      <th>Server</th><th>Site</th><th>Address</th><th>Status</th><th>Free</th><th>Shares</th><th></th>
-    </tr></thead><tbody></tbody></table>
-  </section>
-
-  <section id="tab-mcp" hidden>
-    <div class="card">
-      <h2>Connect an MCP client</h2>
-      <p>Endpoint (Streamable HTTP, send the admin token as a Bearer header):</p>
-      <pre id="mcpUrl"></pre>
-      <p>For clients that cannot send headers, put the token in the path:</p>
-      <pre id="mcpUrlTok"></pre>
-      <p class="muted">Tools: list_servers, list_shares, create_share, set_replica, sync_share, promote_replica, delete_share, list_files, read_file, write_file, delete_file.</p>
+<!-- App shell -->
+<div id="app" class="shell seigaiha" hidden>
+  <aside class="sidebar">
+    <div class="brand"><svg class="mark"><use href="#mark"/></svg><div><b>dahredi <span class="tag" data-version></span></b><small>NFS storage across sites</small></div></div>
+    <nav aria-label="Main">
+      <span class="nav-label">Storage</span>
+      <button data-tab="overview"><svg><use href="#i-overview"/></svg><span>Overview</span><em class="badge live">LIVE</em></button>
+      <button data-tab="shares"><svg><use href="#i-shares"/></svg><span>Shares</span><em class="badge" data-count="shares">0</em></button>
+      <button data-tab="nodes"><svg><use href="#i-nodes"/></svg><span>Storage nodes</span><em class="badge" data-count="nodes">0</em></button>
+      <span class="nav-label">Connect</span>
+      <button data-tab="mcp"><svg><use href="#i-mcp"/></svg><span>MCP</span></button>
+    </nav>
+    <div class="pool">
+      <div class="pool-card">
+        <div class="row-between"><span class="pool-title">Fleet capacity</span><span class="mono strong" data-pool-pct>0%</span></div>
+        <div class="meter"><i data-pool-bar></i></div>
+        <div class="row-between mono dim small"><span data-pool-used>0 B used</span><span data-pool-total>0 B</span></div>
+      </div>
     </div>
-  </section>
-</main>
+  </aside>
+
+  <aside class="rail">
+    <svg class="mark"><use href="#mark"/></svg>
+    <span class="rail-rule"></span>
+    <nav aria-label="Main">
+      <button data-tab="overview"><svg><use href="#i-overview"/></svg><span>Overview</span></button>
+      <button data-tab="shares"><svg><use href="#i-shares"/></svg><span>Shares</span></button>
+      <button data-tab="nodes"><svg><use href="#i-nodes"/></svg><span>Nodes</span></button>
+      <button data-tab="mcp"><svg><use href="#i-mcp"/></svg><span>MCP</span></button>
+    </nav>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="mobile-brand"><svg class="mark"><use href="#mark"/></svg><b>dahredi</b></span>
+        <span class="status-pill" data-status><i></i><span>Connecting</span></span>
+        <span class="mono dim host" data-host></span>
+      </div>
+      <div class="topbar-right">
+        <button class="btn" type="button" id="reloadBtn" title="Ask every node for fresh status"><svg><use href="#i-reload"/></svg><span class="hide-sm">Refresh</span></button>
+        <button class="btn primary" type="button" data-new-share><svg><use href="#i-plus"/></svg><span>New share</span></button>
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch theme"><svg><use href="#i-moon"/></svg></button>
+        <button class="icon-btn" type="button" id="logout" aria-label="Sign out" title="Sign out"><svg><use href="#i-out"/></svg></button>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Overview -->
+      <section id="tab-overview" class="tab">
+        <div class="card hero">
+          <svg class="hero-wave" viewBox="0 0 260 120" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+            <circle cx="205" cy="72" r="54" class="w-fill"/><circle cx="205" cy="72" r="46" class="w-ring"/>
+            <path d="M135 26C138 22 144 22 147 26C151 25 155 28 155 32C155 36 151 38 147 38H131C127 38 125 35 126 32C127 29 131 28 135 28Z" class="w-cloud"/>
+            <path d="M115 120C132 104 152 78 178 78C196 78 202 90 191 98C180 106 172 96 175 89C160 92 153 106 168 116C182 125 215 120 242 96C250 89 256 85 262 85V120H115Z" class="w-sea"/>
+            <path d="M115 120C132 104 152 78 178 78C196 78 202 90 191 98C180 106 172 96 175 89" class="w-line"/>
+            <path d="M150 120C172 110 196 98 225 102C239 104 251 98 260 90" class="w-line thin"/>
+          </svg>
+          <div class="hero-body">
+            <div>
+              <div class="chips"><h1 data-host></h1><span class="chip mono">NFSv4.2 · TCP 2049</span><span class="chip solid mono">async replicas</span></div>
+              <p class="lead" data-summary>Asking every node for its status…</p>
+            </div>
+            <dl class="hero-stats">
+              <div><dt>Sites</dt><dd class="mono" data-sites>–</dd></div>
+              <div><dt>Sync every</dt><dd class="mono accent">5 min</dd></div>
+              <div><dt>Last refresh</dt><dd class="mono" data-refreshed>–</dd></div>
+            </dl>
+          </div>
+        </div>
+
+        <div class="kpis">
+          <div class="card kpi">
+            <div class="kpi-head"><span>Storage nodes</span><span class="chip mono" data-kpi-sites>0 sites</span></div>
+            <div class="kpi-value"><b class="mono" data-kpi-online>0</b><span class="mono dim">/ <span data-kpi-nodes>0</span> online</span></div>
+            <div class="kpi-foot mono"><span data-kpi-offline>All nodes answering</span></div>
+          </div>
+          <div class="card kpi">
+            <div class="kpi-head"><span>Free space</span><span class="chip mono">online nodes</span></div>
+            <div class="kpi-value"><b class="mono accent" data-kpi-free>0 B</b><span class="mono dim">of <span data-kpi-total>0 B</span></span></div>
+            <div class="segbar" data-kpi-seg></div>
+          </div>
+          <div class="card kpi">
+            <div class="kpi-head"><span>Shares</span><span class="chip mono" data-kpi-files>0 files</span></div>
+            <div class="kpi-value"><b class="mono" data-kpi-shares>0</b><span class="mono dim"><span data-kpi-bytes>0 B</span> stored</span></div>
+            <div class="kpi-foot mono"><span>Replicated <strong data-kpi-rep>0</strong></span><span>Single copy <strong data-kpi-single>0</strong></span></div>
+          </div>
+          <div class="card kpi">
+            <div class="kpi-head"><span>Replica sync</span><span class="chip mono" data-kpi-sync-chip>idle</span></div>
+            <div class="kpi-value"><b class="mono" data-kpi-sync-ok>0</b><span class="mono dim">/ <span data-kpi-sync-n>0</span> healthy</span></div>
+            <div class="kpi-foot mono"><span data-kpi-sync-last>No replicas yet</span></div>
+          </div>
+        </div>
+
+        <div class="bento">
+          <div class="card span-8">
+            <div class="card-head"><div><h2>Sites and nodes</h2><p class="dim">Where each node lives and how full it is. Put a share in the same site as the apps that mount it.</p></div><button class="link" data-goto="nodes">Manage nodes →</button></div>
+            <div class="sites" data-sites-map></div>
+          </div>
+          <div class="card span-4">
+            <div class="card-head"><h2>Shares</h2><button class="link" data-goto="shares">Manage all →</button></div>
+            <div class="mini-list" data-top-shares></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Shares -->
+      <section id="tab-shares" class="tab" hidden>
+        <div class="card">
+          <div class="card-head">
+            <div><h1>Shares</h1><p class="dim">Each share is a directory on one node. Give it a replica in another site to survive a site outage.</p></div>
+            <button class="btn primary" type="button" data-new-share><svg><use href="#i-plus"/></svg><span>New share</span></button>
+          </div>
+          <div class="toolbar">
+            <label class="search"><svg><use href="#i-search"/></svg><input id="shareFilter" type="search" placeholder="Filter by name, node or site" aria-label="Filter shares"></label>
+            <div class="seg" role="group" aria-label="Show">
+              <button type="button" data-filter="all" class="on">All</button>
+              <button type="button" data-filter="rep">Replicated</button>
+              <button type="button" data-filter="single">Single copy</button>
+            </div>
+          </div>
+        </div>
+        <div class="card flush table-wrap">
+          <table class="tbl">
+            <thead><tr><th>Share</th><th>Stored on</th><th>Replica</th><th class="num">Used</th><th>Last sync</th><th class="right">Actions</th></tr></thead>
+            <tbody id="sharesBody"></tbody>
+          </table>
+        </div>
+        <div id="sharesCards" class="cards-grid"></div>
+        <div id="detail" class="card" hidden></div>
+      </section>
+
+      <!-- Nodes -->
+      <section id="tab-nodes" class="tab" hidden>
+        <div class="card">
+          <div class="card-head"><div><h1>Storage nodes</h1><p class="dim">Each node runs <code>dahredi node</code>: NFS on TCP 2049 and the agent API on 7049, reachable over the tailnet only.</p></div></div>
+          <form id="newServer" class="form-row">
+            <label class="field">Name<input name="name" pattern="[a-z0-9][a-z0-9\-]{0,39}" placeholder="callipshot" required></label>
+            <label class="field">Site<input name="site" list="siteList" placeholder="site-a" required></label>
+            <label class="field">Tailnet IP<input name="addr" class="mono" placeholder="100.x.y.z" required></label>
+            <button class="btn primary">Add node</button>
+            <datalist id="siteList"></datalist>
+          </form>
+          <div id="installOut" class="codeblock" hidden></div>
+        </div>
+        <div class="card flush table-wrap">
+          <table class="tbl">
+            <thead><tr><th>Node</th><th>Site</th><th>Address</th><th>Status</th><th>Capacity</th><th class="num">Shares</th><th class="right">Actions</th></tr></thead>
+            <tbody id="nodesBody"></tbody>
+          </table>
+        </div>
+        <div id="nodesCards" class="cards-grid"></div>
+      </section>
+
+      <!-- MCP -->
+      <section id="tab-mcp" class="tab" hidden>
+        <div class="card">
+          <div class="card-head"><div><h1>Connect an MCP client</h1><p class="dim">The hub speaks MCP over Streamable HTTP with JSON responses. Agents can create shares, read and write files, sync and promote.</p></div></div>
+          <div class="stack">
+            <div class="codeblock"><div class="code-head"><span>Endpoint · send the admin token as <code>Authorization: Bearer</code></span><button class="btn sm" type="button" data-copy="#mcpUrl"><svg><use href="#i-copy"/></svg>Copy</button></div><pre id="mcpUrl"></pre></div>
+            <div class="codeblock"><div class="code-head"><span>For clients that cannot set headers, put the token in the path</span><button class="btn sm" type="button" data-copy="#mcpUrlTok"><svg><use href="#i-copy"/></svg>Copy</button></div><pre id="mcpUrlTok"></pre></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Tools</h2></div>
+          <div class="tools">
+            <span class="chip mono">list_servers</span><span class="chip mono">list_shares</span><span class="chip mono">create_share</span><span class="chip mono">set_replica</span><span class="chip mono">sync_share</span><span class="chip mono">promote_replica</span><span class="chip mono warn">delete_share</span><span class="chip mono">list_files</span><span class="chip mono">read_file</span><span class="chip mono">write_file</span><span class="chip mono warn">delete_file</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottombar" aria-label="Main">
+      <button data-tab="overview"><svg><use href="#i-overview"/></svg><span>Overview</span></button>
+      <button data-tab="shares"><svg><use href="#i-shares"/></svg><span>Shares</span></button>
+      <button data-tab="nodes"><svg><use href="#i-nodes"/></svg><span>Nodes</span></button>
+      <button data-tab="mcp"><svg><use href="#i-mcp"/></svg><span>MCP</span></button>
+    </nav>
+  </div>
+</div>
+
+<!-- New share -->
+<dialog id="newShareDlg" class="dlg">
+  <form id="newShare" method="dialog">
+    <div class="dlg-head"><div><h3>New share</h3><p class="dim">Pick the node that stores the data, and a replica in another site if the data must survive a site outage.</p></div><button class="icon-btn" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <div class="dlg-body">
+      <label class="field">Name<input name="name" class="mono" pattern="[a-z0-9][a-z0-9\-]{0,39}" placeholder="app-data" required><small class="dim">Lowercase letters, digits and dashes. It becomes the export path <code>/name</code>.</small></label>
+      <div class="grid2">
+        <label class="field">Store on<select name="server" required></select></label>
+        <label class="field">Replica (async copy)<select name="replica"></select></label>
+      </div>
+      <div class="codeblock"><div class="code-head"><span>Mount preview</span></div><pre data-preview></pre></div>
+      <p class="form-err" role="alert" hidden></p>
+    </div>
+    <div class="dlg-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" value="create">Create share</button></div>
+  </form>
+</dialog>
+
+<!-- Mount helper -->
+<dialog id="mountDlg" class="dlg wide">
+  <div class="dlg-head"><div><h3 class="mono" data-mount-title></h3><p class="dim" data-mount-sub></p></div><button class="icon-btn" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div class="dlg-body">
+    <div class="seg full" role="tablist">
+      <button type="button" data-snip="command" class="on">Linux CLI</button>
+      <button type="button" data-snip="fstab">/etc/fstab</button>
+      <button type="button" data-snip="docker">Docker volume</button>
+      <button type="button" data-snip="compose">Compose</button>
+    </div>
+    <div class="codeblock"><div class="code-head"><span data-snip-title></span><button class="btn sm primary" type="button" data-copy="#snipCode"><svg><use href="#i-copy"/></svg>Copy</button></div><pre id="snipCode"></pre></div>
+  </div>
+</dialog>
+
+<!-- Confirm -->
+<dialog id="confirmDlg" class="dlg">
+  <form method="dialog">
+    <div class="dlg-head"><div><h3 data-confirm-title></h3><p class="dim" data-confirm-body></p></div></div>
+    <div class="dlg-body" data-confirm-typed hidden><label class="field"><span data-confirm-label></span><input class="mono" autocomplete="off" spellcheck="false"></label></div>
+    <div class="dlg-foot"><button class="btn" value="cancel">Cancel</button><button class="btn danger" value="ok" data-confirm-ok>Confirm</button></div>
+  </form>
+</dialog>
+
+<div id="toasts" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
 </html>
