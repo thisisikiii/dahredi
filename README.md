@@ -81,6 +81,7 @@ Tools: `list_servers`, `list_shares`, `create_share`, `set_replica`, `sync_share
 ## Security
 
 - Nodes accept NFS and agent connections only from loopback and the Tailscale ranges by default (`-allow`). NFS uses AUTH_SYS, like any NFSv4 server without Kerberos: anyone who can reach port 2049 can claim any UID. Keep nodes on a private network.
+- If the hub runs in Docker on the same host as a node, its calls reach the node from the Docker bridge subnet. Add that subnet (for Swarm, `docker_gwbridge`, often `172.18.0.0/16`) to that node's `-allow`.
 - The agent API needs the node's token. The hub stores node tokens in its state file (mode 600) and never shows them in the console after the install command.
 - The hub API and MCP need the admin token. Put the hub behind HTTPS.
 - Share paths go through Go's `os.Root`, so `..` and symlinks cannot leave a share.
