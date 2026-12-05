@@ -27,6 +27,15 @@ colors:
   code-bg-dark: "#06111A"
   danger-dark: "#F97970"
   warn-dark: "#F5B451"
+  inverse-surface-light: "#0F293A"
+  inverse-mist-light: "#163A52"
+  inverse-line-light: "#24506D"
+  inverse-ink-light: "#E6F5FC"
+  inverse-muted-light: "#9DBDD0"
+  inverse-surface-dark: "#EEF5FA"
+  inverse-mist-dark: "#DDEAF3"
+  inverse-line-dark: "#C3D6E4"
+  inverse-muted-dark: "#4A6075"
 typography:
   title:
     fontFamily: "Plus Jakarta Sans, Inter, system-ui, sans-serif"
@@ -115,10 +124,23 @@ components:
     textColor: "{colors.sky-pale}"
     rounded: "{rounded.lg}"
   nav-item-active:
-    backgroundColor: "{colors.sky-pale}"
-    textColor: "{colors.ark}"
+    backgroundColor: "#17435F"
+    textColor: "{colors.sky-umi}"
     rounded: "{rounded.md}"
     height: "40px"
+  sidebar:
+    backgroundColor: "{colors.inverse-surface-light}"
+    textColor: "{colors.inverse-ink-light}"
+  sidebar-dark:
+    backgroundColor: "{colors.inverse-surface-dark}"
+    textColor: "{colors.ark-deep}"
+  editor:
+    backgroundColor: "{colors.inverse-surface-light}"
+    textColor: "{colors.inverse-ink-light}"
+    rounded: "{rounded.lg}"
+  editor-dark:
+    backgroundColor: "{colors.inverse-surface-dark}"
+    textColor: "{colors.ark-deep}"
 ---
 
 # Design System: Dahredi
@@ -135,6 +157,7 @@ Light and dark themes share every token name. The toggle sits in the top bar (an
 
 **Key Characteristics:**
 - Flat, bordered cards on a patterned canvas; depth comes from tone, not shadow.
+- Two tones: the navigation, the hero, the file editor and other framing surfaces take the opposite theme's colours, so every screen has a dark and a light layer.
 - One accent (Ark in light, Sky Umi in dark) for primary actions, current selection and healthy state.
 - Red only for failure: offline nodes, failed syncs, destructive actions.
 - Monospace for data only: names of shares, paths, addresses, sizes, counts, commands.
@@ -159,12 +182,20 @@ A navy-and-sea palette: one saturated blue does all the work, neutrals carry a c
 - **Page** (#07141E), **Canvas** (#0A1A26), **Surface** (#0F2433), **Mist** (#132D40), **Line** (#1F3D53).
 - **Ink** (#E3F1F9) text, **Muted** (#93ADBF) secondary text, **Sky Pale dark** (#123A52) chip fill with **Sky Line dark** (#2C6A8F) borders.
 
+### Inverse (two-tone)
+A second token set, applied by CSS scope to framing surfaces. It flips with the theme, so those surfaces always contrast with the page.
+- **In light theme:** deep Ark panels. Surface #0F293A, Mist #163A52, Line #24506D, Ink #E6F5FC, Muted #9DBDD0, accent and primary Sky Umi (#9BD8F4) with Ark Deep text on primary buttons.
+- **In dark theme:** pale mist panels. Surface #EEF5FA, Mist #DDEAF3, Line #C3D6E4, Ink #0F293A, Muted #4A6075, accent and primary Ark (#0A4D78) with white text on primary buttons. Code inside them sits on #F7FAFC.
+- **Applied to:** sidebar, tablet rail, mobile tab bar, overview hero, file editor, code blocks, table header rows, dialog headers and toasts. Everything else (top bar, cards, tables, forms) keeps the page theme.
+
 ### State
 - **Danger** (#B42318 light / #F97970 dark) on **Danger Pale** (#FDECEA / #3A1A1D): offline nodes, failed syncs, delete buttons, capacity over 90%.
 - **Warn** (#9A5B00 / #F5B451): tool chips that destroy data (`delete_share`, `delete_file`).
 
 ### Named Rules
 **The One Accent Rule.** Ark (or Sky Umi in dark) marks what is primary, selected or healthy. Nothing decorative gets the accent except the wave illustration and the brand mark.
+
+**The Two Tones Rule.** Framing and focus surfaces (navigation, the hero, the editor, code, headers of tables and dialogs, toasts) take the inverse tone. Working surfaces (cards, tables, forms) keep the page tone. Add a surface to the inverse list in `style.css` instead of picking colours for it by hand, so both themes stay paired.
 
 **The Red Means Broken Rule.** Red appears only when something failed or a click destroys data. Never for emphasis.
 
@@ -198,7 +229,7 @@ The workspace has a 64px top bar (status pill, host, Refresh, New share, theme t
 
 ## Elevation & Depth
 
-Flat. Cards, nav and top bar sit on the canvas with a 1px Line border and no shadow. Depth comes from tone: Canvas below, Surface above, Mist for inset panels (code-block headers, site groups, table headers).
+Flat. Cards, nav and top bar sit on the canvas with a 1px Line border and no shadow. Depth comes from tone: Canvas below, Surface above, Mist for inset panels (site groups), and the inverse tone for framing surfaces (sidebar, hero, editor, code blocks, table and dialog headers).
 
 ### Shadow Vocabulary
 - **Overlay** (`0 12px 32px -12px rgba(15,41,58,.28)` light, `0 16px 40px -12px rgba(0,0,0,.6)` dark): dialogs and toasts only, because they float above the page.
@@ -213,10 +244,11 @@ Radii: 6px for chips and segmented buttons, 8px for buttons, inputs and nav item
 - **Status pill:** in the top bar, sky when every node answers, red with a count when any node is offline.
 - **Chips:** sky for neutral facts and healthy sync ages, plain grey for "1 copy", red for failed sync, amber for destructive MCP tools.
 - **Meters:** 6 to 8px rounded bars, accent fill, red above 90% used.
-- **Tables:** uppercase 11px headers on Mist, 12px by 16px cells, single-line cells, mono sub-lines for paths and sites. Under 1100px every table becomes a card grid with a definition list.
-- **Dialogs:** native `<dialog>` with a Mist header, used for New share (with a live mount preview), Mount commands (tabs for Linux, fstab, Docker volume, Compose) and confirmations. Deleting a share requires typing its name.
-- **Code blocks:** Mist header with a Copy button over an Ark Deep (light) or near-black (dark) body in JetBrains Mono.
-- **Toasts:** bottom right (above the tab bar on mobile), sky border for success, red for errors. They replace `alert()`.
+- **Tables:** uppercase 11px headers on an inverse-tone row, 12px by 16px cells, single-line cells, mono sub-lines for paths and sites. Under 1100px every table becomes a card grid with a definition list.
+- **Dialogs:** native `<dialog>` with an inverse-tone header, used for New share (with a live mount preview), Mount commands (tabs for Linux, fstab, Docker volume, Compose) and confirmations. Deleting a share requires typing its name.
+- **Code blocks:** inverse tone in both themes: dark navy in light theme, pale mist in dark theme, with a Copy button in the header and JetBrains Mono text.
+- **File editor:** an inverse-tone card under the file list: a header bar with the path, size and mode plus Wrap, Copy all, Download and Save, over a monospace textarea. Ctrl+S saves; a dot after the path marks unsaved changes.
+- **Toasts:** inverse tone, bottom right (above the tab bar on mobile), sky border for success, red for errors. They replace `alert()`.
 - **Empty states:** dashed border, one bold line, one line that says what to do, and the button that does it.
 
 ## Do's and Don'ts

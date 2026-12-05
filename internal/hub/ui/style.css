@@ -60,6 +60,58 @@
   color-scheme: dark;
 }
 
+/* Two-tone: these surfaces take the opposite theme's tokens, so the shell reads as two tones.
+   Light theme: deep Ark navy panels. Dark theme: pale mist panels. */
+.sidebar, .rail, .bottombar, .hero, .card.editor, .codeblock, .tbl thead, .dlg-head, .toast {
+  --bg: #0B2232;
+  --canvas: #0B2232;
+  --surface: #0F293A;
+  --mist: #163A52;
+  --line: #24506D;
+  --ink: #E6F5FC;
+  --muted: #9DBDD0;
+  --accent: #9BD8F4;
+  --primary: #9BD8F4;
+  --primary-hover: #C4E9FA;
+  --on-primary: #0F293A;
+  --sky-pale: #17435F;
+  --sky-line: #3A7AA0;
+  --code-bg: #0A1F2D;
+  --code-fg: #E6F5FC;
+  --code-dim: #8FB6CC;
+  --danger: #FF9A92;
+  --danger-pale: #3A1A1D;
+  --danger-line: #7A3236;
+  --warn: #F5B451;
+  --warn-pale: #3A2A12;
+  color: var(--ink);
+  color-scheme: dark;
+}
+[data-theme="dark"] :is(.sidebar, .rail, .bottombar, .hero, .card.editor, .codeblock, .tbl thead, .dlg-head, .toast) {
+  --bg: #DCEAF3;
+  --canvas: #E7F0F7;
+  --surface: #EEF5FA;
+  --mist: #DDEAF3;
+  --line: #C3D6E4;
+  --ink: #0F293A;
+  --muted: #4A6075;
+  --accent: #0A4D78;
+  --primary: #0A4D78;
+  --primary-hover: #073B5C;
+  --on-primary: #FFFFFF;
+  --sky-pale: #D3EBF8;
+  --sky-line: #8ECDEB;
+  --code-bg: #F7FAFC;
+  --code-fg: #0F293A;
+  --code-dim: #56677B;
+  --danger: #B42318;
+  --danger-pale: #FBE3E0;
+  --danger-line: #EDB7B1;
+  --warn: #9A5B00;
+  --warn-pale: #FFF0D6;
+  color-scheme: light;
+}
+
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; }
 body { margin: 0; font: 14px/1.5 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
