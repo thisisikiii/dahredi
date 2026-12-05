@@ -79,6 +79,7 @@ type Hub struct {
 	every     time.Duration
 	admin     []byte
 	hc        *http.Client
+	sso       *sso // nil when console SSO is off
 
 	mu sync.Mutex
 	st state
@@ -94,11 +95,25 @@ func Main(args []string) {
 	public := fl.String("public-url", "https://dahredi.thiscloud.site", "public URL, used in install commands and MCP links")
 	every := fl.Duration("sync-every", 5*time.Minute, "replica sync interval")
 	bin := fl.String("bin", "", "binary served at /dl/dahredi-linux-amd64 (default: this executable)")
+	issuer := fl.String("oidc-issuer", "https://accounts.google.com", "OpenID Connect issuer for console sign-in")
+	clientID := fl.String("oidc-client-id", "", "OAuth client ID; set it to turn on console sign-in with SSO")
+	secretFile := fl.String("oidc-client-secret-file", "/run/secrets/dahredi_oidc_secret", "file holding the OAuth client secret")
+	allow := fl.String("oidc-allow", "", "comma-separated emails allowed to sign in to the console")
 	fl.Parse(args)
 
 	h, err := New(*data, strings.TrimRight(*public, "/"), *bin, *every)
 	if err != nil {
 		log.Fatal(err)
+	}
+	cfg, err := LoadSSO(*issuer, *clientID, *secretFile, *allow)
+	if err == nil {
+		err = h.SetSSO(cfg)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	if h.sso != nil {
+		log.Printf("dahredi hub: console sign-in with %s for %s", providerName(cfg.Issuer), *allow)
 	}
 	log.Printf("dahredi %s hub on %s, public %s, %d servers, %d shares", version.Version, *listen, h.publicURL, len(h.st.Servers), len(h.st.Shares))
 	go h.scheduler(context.Background())
@@ -132,6 +147,16 @@ func New(dataDir, publicURL, binPath string, every time.Duration) (*Hub, error) 
 		s.Sync.Running = false
 	}
 	return h, nil
+}
+
+// SetSSO turns on console sign-in with an OpenID Connect provider.
+func (h *Hub) SetSSO(cfg SSOConfig) error {
+	s, err := newSSO(cfg, h.dataDir, h.publicURL)
+	if err != nil {
+		return err
+	}
+	h.sso = s
+	return nil
 }
 
 // saveLocked writes the state atomically. Call with h.mu held.

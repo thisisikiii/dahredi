@@ -78,12 +78,26 @@ The hub serves MCP (Streamable HTTP, JSON responses) at `/mcp`. Send the admin t
 
 Tools: `list_servers`, `list_shares`, `create_share`, `set_replica`, `sync_share`, `promote_replica`, `delete_share`, `list_files`, `read_file`, `write_file`, `delete_file`.
 
+## Sign in with Google (or another OpenID provider)
+
+You can sign in to the console with SSO instead of pasting the admin token, which helps on a phone. Fleet, MCP clients and scripts keep using the admin token; SSO only covers the web console.
+
+1. Create an OAuth client of type "Web application" (Google Cloud: APIs & Services, Credentials). Add the redirect URI `https://<your-hub>/auth/callback`.
+2. Put the client secret in a file, for example a Docker secret: `printf %s '<secret>' | docker secret create dahredi_oidc_secret -`.
+3. Start the hub with:
+
+```sh
+dahredi hub -public-url https://dahredi.example.com   -oidc-client-id <client-id>.apps.googleusercontent.com   -oidc-client-secret-file /run/secrets/dahredi_oidc_secret   -oidc-allow you@example.com,teammate@example.com
+```
+
+The sign-in page then shows "Sign in with Google", with the admin token folded underneath. Only verified emails on `-oidc-allow` get in. A session lasts 30 days in an HttpOnly cookie. Remove an email from `-oidc-allow` and restart to revoke it at once, or delete `session.key` in the hub's data directory to sign everyone out. For another provider, set `-oidc-issuer` to its issuer URL.
+
 ## Security
 
 - Nodes accept NFS and agent connections only from loopback and the Tailscale ranges by default (`-allow`). NFS uses AUTH_SYS, like any NFSv4 server without Kerberos: anyone who can reach port 2049 can claim any UID. Keep nodes on a private network.
 - If the hub runs in Docker on the same host as a node, its calls reach the node from the Docker bridge subnet. Add that subnet (for Swarm, `docker_gwbridge`, often `172.18.0.0/16`) to that node's `-allow`.
 - The agent API needs the node's token. The hub stores node tokens in its state file (mode 600) and never shows them in the console after the install command.
-- The hub API and MCP need the admin token. Put the hub behind HTTPS.
+- The hub API and MCP need the admin token. The console can also use an SSO session cookie, which the API accepts only together with a header a cross-site page cannot send; MCP never accepts the cookie. Put the hub behind HTTPS.
 - Share paths go through Go's `os.Root`, so `..` and symlinks cannot leave a share.
 
 ## Node flags

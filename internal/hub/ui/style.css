@@ -367,3 +367,14 @@ main { flex: 1; overflow-y: auto; padding: 24px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Sign-in: SSO first, admin token folded away */
+.login-card a.btn { text-decoration: none; }
+.token-box { border-top: 1px solid var(--line); padding-top: 14px; }
+.token-box summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); list-style: none; }
+.token-box summary::-webkit-details-marker { display: none; }
+.token-box summary::before { content: "+ "; color: var(--accent); }
+.token-box[open] summary::before { content: "− "; }
+.token-box[open] summary { margin-bottom: 14px; }
+.token-box[open] { display: grid; gap: 12px; }
+.token-box[open] > summary { margin-bottom: 2px; }

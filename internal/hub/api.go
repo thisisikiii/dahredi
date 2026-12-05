@@ -145,7 +145,8 @@ func (h *Hub) Handler() http.Handler {
 	api.HandleFunc("DELETE /api/shares/{name}/file", func(w http.ResponseWriter, r *http.Request) {
 		h.proxyFile(w, r, "DELETE")
 	})
-	m.Handle("/api/", h.auth(api))
+	m.Handle("/api/", h.consoleAuth(api))
+	h.ssoRoutes(m)
 
 	m.Handle("POST /mcp", h.auth(http.HandlerFunc(h.mcp)))
 	m.HandleFunc("POST /mcp/{token}", func(w http.ResponseWriter, r *http.Request) {
@@ -173,6 +174,19 @@ func (h *Hub) auth(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// consoleAuth accepts the admin token, or a console session cookie from SSO
+// sign-in together with the console header (which a cross-site form cannot send).
+func (h *Hub) consoleAuth(next http.Handler) http.Handler {
+	tok := h.auth(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" && r.Header.Get(csrfHeader) == "1" && h.sso.user(r) != "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		tok.ServeHTTP(w, r)
 	})
 }
 

@@ -19,9 +19,12 @@ $$(".theme-toggle").forEach((b) => b.onclick = () => { const t = document.docume
 applyTheme(document.documentElement.dataset.theme);
 
 /* ---------- api ---------- */
+// With an admin token the console sends it; after SSO sign-in the browser's session cookie
+// rides along and the console header proves the request came from this page.
+const authHeaders = () => (token ? { Authorization: "Bearer " + token } : { "X-Dahredi-Console": "1" });
 async function api(method, path, body) {
-  const r = await fetch(path, { method, headers: { Authorization: "Bearer " + token, ...(body !== undefined && { "Content-Type": "application/json" }) }, body: body !== undefined ? JSON.stringify(body) : undefined });
-  if (r.status === 401) { signOut(); throw new Error("Your session ended. Sign in again with the admin token."); }
+  const r = await fetch(path, { method, headers: { ...authHeaders(), ...(body !== undefined && { "Content-Type": "application/json" }) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { signOut(true); throw new Error("Your session ended. Sign in again."); }
   if (!r.ok) { let m = r.statusText; try { m = (await r.json()).error || m; } catch {} throw new Error(m); }
   return r.status === 204 ? null : r.headers.get("Content-Type")?.includes("json") ? r.json() : r.text();
 }
@@ -48,11 +51,24 @@ function ask({ title, body, ok = "Confirm", typed }) {
 }
 
 /* ---------- auth ---------- */
-function signOut() { localStorage.removeItem("dahredi.token"); token = ""; $("#app").hidden = true; $("#login").hidden = false; $("#token").focus(); }
-$("#logout").onclick = signOut;
+function showLogin() {
+  $("#app").hidden = true; $("#login").hidden = false;
+  fetch("/auth/config").then((r) => r.json()).then((c) => {
+    $("#ssoBtn").hidden = !c.sso;
+    if (c.sso) $("#ssoBtn span").textContent = `Sign in with ${c.provider || "SSO"}`;
+    else $("#tokenBox").open = true;
+  }).catch(() => { $("#tokenBox").open = true; });
+}
+function signOut(expired) {
+  localStorage.removeItem("dahredi.token"); token = "";
+  if (!expired) fetch("/auth/logout", { method: "POST" }).catch(() => {});
+  showLogin();
+}
+$("#logout").onclick = () => signOut();
 $("#loginForm").onsubmit = async (e) => {
   e.preventDefault(); const err = $("#loginErr"), btn = e.submitter;
   token = $("#token").value.trim(); err.hidden = true;
+  if (!token) { $("#tokenBox").open = true; $("#token").focus(); return; }
   try { await busy(btn, "Signing in", () => api("GET", "/api/servers")); localStorage.setItem("dahredi.token", token); $("#token").value = ""; start(); }
   catch (x) { err.textContent = x.message === "unauthorized" || /session ended/.test(x.message) ? "The hub rejected that token. Check admin.token in the hub's data directory." : x.message; err.hidden = false; $("#login").hidden = false; }
 };
@@ -325,7 +341,7 @@ async function openShare(name, path) {
   $("#upload").onsubmit = guard(async (ev) => {
     ev.preventDefault(); const file = ev.target.f.files[0];
     await busy(ev.submitter, "Uploading", async () => {
-      const r = await fetch(`/api/shares/${name}/file?path=${encodeURIComponent(join(file.name))}`, { method: "PUT", headers: { Authorization: "Bearer " + token }, body: file });
+      const r = await fetch(`/api/shares/${name}/file?path=${encodeURIComponent(join(file.name))}`, { method: "PUT", headers: authHeaders(), body: file });
       if (!r.ok) throw new Error((await r.text()) || r.statusText);
     });
     toast(`Uploaded ${file.name}`); await openShare(name, path);
@@ -342,5 +358,9 @@ function start() {
   $("[data-sites-map]").innerHTML = `<div class="skel"></div><div class="skel" style="width:70%"></div>`;
   load().catch((e) => toast(e.message, true));
 }
-token ? start() : signOut();
-setInterval(() => { if (token && !document.hidden && !$("dialog[open]")) load().catch(() => {}); }, 15000);
+// SSO errors come back as ?sso_error=...; show them on the sign-in card and clean the URL.
+const ssoErr = new URLSearchParams(location.search).get("sso_error");
+if (ssoErr) { $("#loginErr").textContent = ssoErr; $("#loginErr").hidden = false; history.replaceState(null, "", location.pathname + location.hash); }
+if (token) start();
+else fetch("/auth/me").then((r) => (r.ok ? r.json() : Promise.reject())).then((me) => { $("#logout").title = `Sign out ${me.email}`; start(); }).catch(showLogin);
+setInterval(() => { if (!$("#app").hidden && !document.hidden && !$("dialog[open]")) load().catch(() => {}); }, 15000);
