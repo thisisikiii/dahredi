@@ -592,7 +592,13 @@ func (f *FS) Read(r *nfsv4.Request, fh nfsv4.FileHandle, off uint64, p []byte) (
 	if err != nil {
 		return 0, false, err
 	}
-	return n, n < len(p) || off+uint64(n) >= st.Size, nil
+	eof := n < len(p) || off+uint64(n) >= st.Size
+	if !eof && n >= 256<<10 {
+		// Start reading the next window from disk now (asynchronous), so
+		// the client's next READs find it cached.
+		unix.Fadvise(fd, int64(off)+int64(n), 4<<20, unix.FADV_WILLNEED)
+	}
+	return n, eof, nil
 }
 
 // ReadLink implements nfsv4.FS.
