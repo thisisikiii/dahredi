@@ -378,3 +378,14 @@ main { flex: 1; overflow-y: auto; padding: 24px; }
 .token-box[open] summary { margin-bottom: 14px; }
 .token-box[open] { display: grid; gap: 12px; }
 .token-box[open] > summary { margin-bottom: 2px; }
+
+/* replica lists (v0.1.3) */
+.rep-rows { display: grid; gap: 8px; }
+.rep-rows:empty { display: none; }
+.rep-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.rep-add { justify-self: start; }
+.rep-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rep-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: start; }
+.rep-x { width: 24px; height: 24px; border-radius: var(--r-sm, 6px); }
+.rep-x svg { width: 12px; height: 12px; }
+.cell-sub.bad { color: var(--danger); }

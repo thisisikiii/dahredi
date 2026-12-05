@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -51,10 +52,10 @@ func TestShareLifecycle(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	if _, err := h.createShare(ctx, "data", "a1", "b1"); err != nil {
+	if _, err := h.createShare(ctx, "data", "a1", []string{"b1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.createShare(ctx, "../x", "a1", ""); err == nil {
+	if _, err := h.createShare(ctx, "../x", "a1", nil); err == nil {
 		t.Fatal("bad share name accepted")
 	}
 
@@ -100,10 +101,42 @@ func TestShareLifecycle(t *testing.T) {
 		t.Fatalf("replica has %q after change", b)
 	}
 
-	// Promote: b1 becomes primary.
-	sh, err := h.promote(ctx, "data")
-	if err != nil || sh.Primary != "b1" || sh.Replica != "a1" {
+	// A replica cannot be the primary, and a second replica gets a first sync.
+	if err := h.addReplica(ctx, "data", "a1"); err == nil {
+		t.Fatal("primary accepted as replica")
+	}
+	rootC := startNode(t, h, "c1", "site-c")
+	if err := h.addReplica(ctx, "data", "c1"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ {
+		if b, _ := os.ReadFile(filepath.Join(rootC, "data/dir/hello.txt")); string(b) == "hello again" {
+			break
+		}
+		if i == 100 {
+			t.Fatal("second replica never got the first sync")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	for h.shares(func(sh *Share) bool { return sh.Sync.Running }) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if st, err = h.syncShare(ctx, "data"); err != nil || !st.OK || len(h.st.Shares[0].Syncs) != 2 {
+		t.Fatalf("sync to 2 replicas: %+v %v %v", st, err, h.st.Shares[0].Syncs)
+	}
+
+	// Promote the second replica: c1 becomes primary, a1 joins the replicas.
+	sh, err := h.promote(ctx, "data", "c1")
+	if err != nil || sh.Primary != "c1" || strings.Join(sh.Replicas, ",") != "b1,a1" {
 		t.Fatalf("promote: %+v %v", sh, err)
+	}
+	if _, err := h.promote(ctx, "data", "zz"); err == nil {
+		t.Fatal("promoted a non-replica")
+	}
+
+	// Removing a replica keeps the others.
+	if err := h.removeReplica(ctx, "data", "b1"); err != nil || strings.Join(h.st.Shares[0].Replicas, ",") != "a1" {
+		t.Fatalf("remove replica: %v %v", err, h.st.Shares[0].Replicas)
 	}
 
 	// MCP: list tools and read the file from the new primary.
@@ -128,9 +161,16 @@ func TestShareLifecycle(t *testing.T) {
 	if err := h.deleteShare(ctx, "data"); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []string{rootA, rootB} {
+	for _, r := range []string{rootA, rootC} { // b1 stopped being a replica, so its copy stays
 		if _, err := os.Stat(filepath.Join(r, "data")); !os.IsNotExist(err) {
 			t.Fatalf("share dir left in %s", r)
 		}
 	}
+}
+
+// shares reports whether any share matches f, under the hub lock.
+func (h *Hub) shares(f func(*Share) bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.ContainsFunc(h.st.Shares, f)
 }

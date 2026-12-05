@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 // Package hub is Dahredi's control plane. It keeps the registry of nodes
-// and shares, creates shares on the node you choose, mirrors shares to a
-// replica node on a schedule, and serves the web UI, a JSON API and an
+// and shares, creates shares on the node you choose, mirrors shares to one
+// or more replica nodes on a schedule, and serves the web UI, a JSON API and an
 // MCP endpoint. Nodes keep serving NFS when the hub is down.
 package hub
 
@@ -16,11 +16,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -47,15 +49,21 @@ type Server struct {
 
 func (s *Server) apiURL() string { return fmt.Sprintf("http://%s:%d", s.Addr, s.APIPort) }
 
-// Share is a directory on its primary node, optionally mirrored to a
-// replica node.
+// Share is a directory on its primary node, optionally mirrored to one or
+// more replica nodes.
 type Share struct {
-	Name    string    `json:"name"`
-	Primary string    `json:"primary"`
-	Replica string    `json:"replica,omitempty"`
-	Created time.Time `json:"created"`
-	Sync    SyncState `json:"sync"`
+	Name     string    `json:"name"`
+	Primary  string    `json:"primary"`
+	Replicas []string  `json:"replicas,omitempty"`
+	Created  time.Time `json:"created"`
+	// Sync sums up the last pass over all replicas; Syncs has each replica's.
+	Sync  SyncState            `json:"sync"`
+	Syncs map[string]SyncState `json:"syncs,omitempty"`
+	// Replica is the single replica of state files from v0.1.x; New moves it into Replicas.
+	Replica string `json:"replica,omitempty"`
 }
+
+func (sh *Share) hasReplica(name string) bool { return slices.Contains(sh.Replicas, name) }
 
 // SyncState is the outcome of the last replica pass.
 type SyncState struct {
@@ -145,6 +153,17 @@ func New(dataDir, publicURL, binPath string, every time.Duration) (*Hub, error) 
 	}
 	for _, s := range h.st.Shares {
 		s.Sync.Running = false
+		if s.Replica != "" { // state from v0.1.x
+			if !s.hasReplica(s.Replica) {
+				s.Replicas = append(s.Replicas, s.Replica)
+				s.Syncs = map[string]SyncState{s.Replica: s.Sync}
+			}
+			s.Replica = ""
+		}
+		for r, st := range s.Syncs {
+			st.Running = false
+			s.Syncs[r] = st
+		}
 	}
 	return h, nil
 }
@@ -285,7 +304,7 @@ func (h *Hub) removeServer(name string) error {
 		return notFound("no server %s", name)
 	}
 	for _, sh := range h.st.Shares {
-		if sh.Primary == name || sh.Replica == name {
+		if sh.Primary == name || sh.hasReplica(name) {
 			return &errStatus{http.StatusConflict, fmt.Sprintf("share %s uses server %s; move or delete it first", sh.Name, name)}
 		}
 	}
@@ -302,7 +321,11 @@ func (h *Hub) removeServer(name string) error {
 // ShareView is a share with where to mount it.
 type ShareView struct {
 	Share
-	Site        string `json:"site"`
+	Site         string   `json:"site"`
+	ReplicaSites []string `json:"replicaSites,omitempty"` // site of each entry in Replicas
+	// Replica and ReplicaSite name the first replica, for clients written
+	// before shares could have more than one (Fleet's Dahredi page).
+	Replica     string `json:"replica,omitempty"`
 	ReplicaSite string `json:"replicaSite,omitempty"`
 	Addr        string `json:"addr"`
 	Bytes       int64  `json:"bytes"`
@@ -330,11 +353,19 @@ func mountFor(s *Server, share string) Mount {
 	}
 }
 
+// copyShare returns a deep copy, safe to use without h.mu.
+func copyShare(s *Share) Share {
+	c := *s
+	c.Replicas = slices.Clone(s.Replicas)
+	c.Syncs = maps.Clone(s.Syncs)
+	return c
+}
+
 func (h *Hub) listShares(ctx context.Context) []ShareView {
 	h.mu.Lock()
 	shares := make([]Share, len(h.st.Shares))
 	for i, s := range h.st.Shares {
-		shares[i] = *s
+		shares[i] = copyShare(s)
 	}
 	servers := map[string]Server{}
 	for _, s := range h.st.Servers {
@@ -370,8 +401,11 @@ func (h *Hub) listShares(ctx context.Context) []ShareView {
 	for _, sh := range shares {
 		p := servers[sh.Primary]
 		v := ShareView{Share: sh, Site: p.Site, Addr: p.Addr, Mount: mountFor(&p, sh.Name)}
-		if r, ok := servers[sh.Replica]; ok {
-			v.ReplicaSite = r.Site
+		for _, r := range sh.Replicas {
+			v.ReplicaSites = append(v.ReplicaSites, servers[r].Site)
+		}
+		if len(sh.Replicas) > 0 {
+			v.Replica, v.ReplicaSite = sh.Replicas[0], v.ReplicaSites[0]
 		}
 		if u, ok := usage[sh.Primary][sh.Name]; ok {
 			v.Bytes, v.Files = u.Bytes, u.Files
@@ -382,44 +416,60 @@ func (h *Hub) listShares(ctx context.Context) []ShareView {
 	return out
 }
 
-// createShare makes the share directory on the primary (and the replica,
-// if any) and registers it.
-func (h *Hub) createShare(ctx context.Context, name, primary, replica string) (*Share, error) {
+// replicaServers checks a replica list for a share whose primary is
+// primary, and returns the servers in order. Duplicates are dropped.
+func (h *Hub) replicaServers(primary string, names []string) ([]*Server, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []*Server
+	seen := map[string]bool{}
+	for _, n := range names {
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		if n == primary {
+			return nil, bad("a replica must be a different server than the primary (%s)", primary)
+		}
+		s := h.serverLocked(n)
+		if s == nil {
+			return nil, notFound("no server %s", n)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// createShare makes the share directory on the primary and on every
+// replica, and registers it.
+func (h *Hub) createShare(ctx context.Context, name, primary string, replicas []string) (*Share, error) {
 	if !nameRE.MatchString(name) {
 		return nil, bad("share name must match %s", nameRE)
 	}
 	h.mu.Lock()
-	if h.shareLocked(name) != nil {
-		h.mu.Unlock()
+	exists := h.shareLocked(name) != nil
+	p := h.serverLocked(primary)
+	h.mu.Unlock()
+	if exists {
 		return nil, &errStatus{http.StatusConflict, "share " + name + " exists"}
 	}
-	p := h.serverLocked(primary)
-	var r *Server
-	if replica != "" {
-		r = h.serverLocked(replica)
-	}
-	h.mu.Unlock()
 	if p == nil {
 		return nil, notFound("no server %s", primary)
 	}
-	if replica != "" && r == nil {
-		return nil, notFound("no server %s", replica)
-	}
-	if r != nil && r.Name == p.Name {
-		return nil, bad("the replica must be a different server")
+	rs, err := h.replicaServers(p.Name, replicas)
+	if err != nil {
+		return nil, err
 	}
 	body := map[string]string{"name": name}
 	if err := h.call(ctx, p, "POST", "/v1/shares", nil, body, nil); err != nil {
 		return nil, fmt.Errorf("create on %s: %w", p.Name, err)
 	}
-	if r != nil {
+	sh := &Share{Name: name, Primary: p.Name, Created: time.Now().UTC()}
+	for _, r := range rs {
 		if err := h.call(ctx, r, "POST", "/v1/shares", nil, body, nil); err != nil {
 			return nil, fmt.Errorf("create on replica %s: %w", r.Name, err)
 		}
-	}
-	sh := &Share{Name: name, Primary: p.Name, Created: time.Now().UTC()}
-	if r != nil {
-		sh.Replica = r.Name
+		sh.Replicas = append(sh.Replicas, r.Name)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -430,41 +480,93 @@ func (h *Hub) createShare(ctx context.Context, name, primary, replica string) (*
 	return sh, h.saveLocked()
 }
 
-// setReplica sets or clears (replica == "") a share's replica.
-func (h *Hub) setReplica(ctx context.Context, name, replica string) error {
+// setReplicas replaces a share's replica list. New replicas get the share
+// directory and a first sync. A dropped replica keeps its copy on disk; the
+// hub just stops updating it.
+func (h *Hub) setReplicas(ctx context.Context, name string, replicas []string) error {
 	h.mu.Lock()
 	sh := h.shareLocked(name)
-	var r *Server
-	if replica != "" {
-		r = h.serverLocked(replica)
+	var primary string
+	var before []string
+	if sh != nil {
+		primary, before = sh.Primary, slices.Clone(sh.Replicas)
 	}
 	h.mu.Unlock()
 	if sh == nil {
 		return notFound("no share %s", name)
 	}
-	if replica != "" {
-		if r == nil {
-			return notFound("no server %s", replica)
-		}
-		if r.Name == sh.Primary {
-			return bad("the replica must be a different server")
-		}
-		if err := h.call(ctx, r, "POST", "/v1/shares", nil, map[string]string{"name": name}, nil); err != nil {
-			return fmt.Errorf("create on replica %s: %w", r.Name, err)
+	rs, err := h.replicaServers(primary, replicas)
+	if err != nil {
+		return err
+	}
+	var names, added []string
+	for _, r := range rs {
+		names = append(names, r.Name)
+		if !slices.Contains(before, r.Name) {
+			if err := h.call(ctx, r, "POST", "/v1/shares", nil, map[string]string{"name": name}, nil); err != nil {
+				return fmt.Errorf("create on replica %s: %w", r.Name, err)
+			}
+			added = append(added, r.Name)
 		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	sh.Replica = replica
-	sh.Sync = SyncState{}
-	err := h.saveLocked()
-	if err == nil && replica != "" {
-		go h.syncShare(context.Background(), name)
+	if sh = h.shareLocked(name); sh == nil {
+		return notFound("no share %s", name)
+	}
+	sh.Replicas = names
+	for r := range sh.Syncs {
+		if !slices.Contains(names, r) {
+			delete(sh.Syncs, r)
+		}
+	}
+	if len(names) == 0 {
+		sh.Sync, sh.Syncs = SyncState{}, nil
+	}
+	err = h.saveLocked()
+	if err == nil && len(added) > 0 {
+		go h.syncTo(context.Background(), name, added)
 	}
 	return err
 }
 
-// deleteShare removes a share and its data on both nodes.
+// addReplica adds one replica (no-op if it is already one).
+func (h *Hub) addReplica(ctx context.Context, name, replica string) error {
+	h.mu.Lock()
+	sh := h.shareLocked(name)
+	var cur []string
+	if sh != nil {
+		cur = slices.Clone(sh.Replicas)
+	}
+	h.mu.Unlock()
+	if sh == nil {
+		return notFound("no share %s", name)
+	}
+	if slices.Contains(cur, replica) {
+		return nil
+	}
+	return h.setReplicas(ctx, name, append(cur, replica))
+}
+
+// removeReplica stops replicating a share to one server.
+func (h *Hub) removeReplica(ctx context.Context, name, replica string) error {
+	h.mu.Lock()
+	sh := h.shareLocked(name)
+	var cur []string
+	if sh != nil {
+		cur = slices.Clone(sh.Replicas)
+	}
+	h.mu.Unlock()
+	if sh == nil {
+		return notFound("no share %s", name)
+	}
+	if !slices.Contains(cur, replica) {
+		return notFound("%s is not a replica of %s", replica, name)
+	}
+	return h.setReplicas(ctx, name, slices.DeleteFunc(cur, func(r string) bool { return r == replica }))
+}
+
+// deleteShare removes a share and its data on the primary and every replica.
 func (h *Hub) deleteShare(ctx context.Context, name string) error {
 	h.mu.Lock()
 	sh := h.shareLocked(name)
@@ -472,9 +574,12 @@ func (h *Hub) deleteShare(ctx context.Context, name string) error {
 		h.mu.Unlock()
 		return notFound("no share %s", name)
 	}
-	p, r := h.serverLocked(sh.Primary), h.serverLocked(sh.Replica)
+	nodes := []*Server{h.serverLocked(sh.Primary)}
+	for _, r := range sh.Replicas {
+		nodes = append(nodes, h.serverLocked(r))
+	}
 	h.mu.Unlock()
-	for _, s := range []*Server{p, r} {
+	for _, s := range nodes {
 		if s != nil {
 			if err := h.call(ctx, s, "DELETE", "/v1/shares/"+name, nil, nil, nil); err != nil {
 				return fmt.Errorf("delete on %s: %w", s.Name, err)
@@ -493,15 +598,22 @@ func (h *Hub) deleteShare(ctx context.Context, name string) error {
 	return h.saveLocked()
 }
 
-// syncShare runs one replica pass for a share and records the result.
+// syncShare runs one pass to every replica of a share and records the result.
 func (h *Hub) syncShare(ctx context.Context, name string) (*SyncState, error) {
+	return h.syncTo(ctx, name, nil)
+}
+
+// syncTo copies a share from its primary to the named replicas (all
+// replicas when only is nil), in parallel. Each replica pulls the changes
+// itself. The share's Sync sums up the pass; Syncs keeps each replica's.
+func (h *Hub) syncTo(ctx context.Context, name string, only []string) (*SyncState, error) {
 	h.mu.Lock()
 	sh := h.shareLocked(name)
 	if sh == nil {
 		h.mu.Unlock()
 		return nil, notFound("no share %s", name)
 	}
-	if sh.Replica == "" {
+	if len(sh.Replicas) == 0 {
 		h.mu.Unlock()
 		return nil, bad("share %s has no replica", name)
 	}
@@ -510,51 +622,123 @@ func (h *Hub) syncShare(ctx context.Context, name string) (*SyncState, error) {
 		h.mu.Unlock()
 		return &st, nil
 	}
-	p, r := h.serverLocked(sh.Primary), h.serverLocked(sh.Replica)
+	targets := sh.Replicas
+	if only != nil {
+		targets = slices.DeleteFunc(slices.Clone(sh.Replicas), func(r string) bool { return !slices.Contains(only, r) })
+	}
+	p := h.serverLocked(sh.Primary)
+	rs := make([]*Server, len(targets))
+	for i, r := range targets {
+		rs[i] = h.serverLocked(r)
+	}
 	sh.Sync.Running = true
 	h.mu.Unlock()
 
-	var res agent.SyncResult
-	err := errors.New("server missing")
-	if p != nil && r != nil {
-		c, cancel := context.WithTimeout(ctx, 6*time.Hour)
-		err = h.callTimeout(c, r, 0, "POST", "/v1/sync", nil,
-			agent.SyncRequest{Share: name, Source: p.apiURL(), Token: p.Token}, &res)
-		cancel()
+	results := make([]SyncState, len(rs))
+	var wg sync.WaitGroup
+	for i, r := range rs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var res agent.SyncResult
+			err := errors.New("server missing")
+			if p != nil && r != nil {
+				c, cancel := context.WithTimeout(ctx, 6*time.Hour)
+				err = h.callTimeout(c, r, 0, "POST", "/v1/sync", nil,
+					agent.SyncRequest{Share: name, Source: p.apiURL(), Token: p.Token}, &res)
+				cancel()
+			}
+			st := SyncState{At: time.Now().UTC(), OK: err == nil && res.Failed == 0}
+			if err != nil {
+				st.Err = err.Error()
+				log.Printf("dahredi hub: sync %s to %s: %v", name, targets[i], err)
+			} else {
+				st.Result, st.Err = &res, res.Err
+			}
+			results[i] = st
+		}()
 	}
+	wg.Wait()
+
+	// Sum up: OK only if every replica is OK; errors name their replica.
+	sum := SyncState{At: time.Now().UTC(), OK: true, Result: &agent.SyncResult{}}
+	var errs []string
+	for i, st := range results {
+		sum.OK = sum.OK && st.OK
+		if st.Err != "" {
+			errs = append(errs, targets[i]+": "+st.Err)
+		}
+		if st.Result != nil {
+			sum.Result.Copied += st.Result.Copied
+			sum.Result.Bytes += st.Result.Bytes
+			sum.Result.Deleted += st.Result.Deleted
+			sum.Result.Kept += st.Result.Kept
+			sum.Result.Failed += st.Result.Failed
+			sum.Result.Millis = max(sum.Result.Millis, st.Result.Millis)
+		}
+	}
+	sum.Err = strings.Join(errs, "; ")
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	st := SyncState{At: time.Now().UTC(), OK: err == nil && res.Failed == 0}
-	if err != nil {
-		st.Err = err.Error()
-	} else {
-		st.Result = &res
-		st.Err = res.Err
-	}
 	if sh := h.shareLocked(name); sh != nil {
-		sh.Sync = st
+		if sh.Syncs == nil {
+			sh.Syncs = map[string]SyncState{}
+		}
+		for i, r := range targets {
+			if sh.hasReplica(r) {
+				sh.Syncs[r] = results[i]
+			}
+		}
+		if only == nil {
+			sh.Sync = sum
+		} else { // a partial pass keeps the overall verdict honest
+			all := sh.Sync
+			all.Running = false
+			all.OK = true
+			var errs []string
+			for _, r := range sh.Replicas {
+				st, ok := sh.Syncs[r]
+				all.OK = all.OK && ok && st.OK
+				if st.Err != "" {
+					errs = append(errs, r+": "+st.Err)
+				}
+			}
+			all.Err = strings.Join(errs, "; ")
+			if all.At.IsZero() {
+				all.At = sum.At
+			}
+			sh.Sync = all
+		}
 		h.saveLocked()
 	}
-	if err != nil {
-		log.Printf("dahredi hub: sync %s: %v", name, err)
+	if !slices.ContainsFunc(results, func(st SyncState) bool { return st.Result != nil }) {
+		return &sum, errors.New(sum.Err) // no replica was reached
 	}
-	return &st, err
+	return &sum, nil
 }
 
-// promote makes the replica the primary. If the old primary answers, one
-// last sync runs first so no completed writes are lost. The old primary
-// becomes the replica and is overwritten from the new primary from then on.
-func (h *Hub) promote(ctx context.Context, name string) (*Share, error) {
+// promote makes a replica the primary (the first replica when to is
+// empty). If the old primary answers, one last sync to that replica runs
+// first so no completed writes are lost. The old primary becomes a replica
+// and is overwritten from the new primary from then on.
+func (h *Hub) promote(ctx context.Context, name, to string) (*Share, error) {
 	h.mu.Lock()
 	sh := h.shareLocked(name)
 	if sh == nil {
 		h.mu.Unlock()
 		return nil, notFound("no share %s", name)
 	}
-	if sh.Replica == "" {
+	if len(sh.Replicas) == 0 {
 		h.mu.Unlock()
 		return nil, bad("share %s has no replica", name)
+	}
+	if to == "" {
+		to = sh.Replicas[0]
+	}
+	if !sh.hasReplica(to) {
+		h.mu.Unlock()
+		return nil, bad("%s is not a replica of %s", to, name)
 	}
 	p := h.serverLocked(sh.Primary)
 	h.mu.Unlock()
@@ -563,16 +747,22 @@ func (h *Hub) promote(ctx context.Context, name string) (*Share, error) {
 	alive := p != nil && h.call(c, p, "GET", "/v1/health", nil, nil, nil) == nil
 	cancel()
 	if alive {
-		if _, err := h.syncShare(ctx, name); err != nil {
+		st, err := h.syncTo(ctx, name, []string{to})
+		if err == nil && st != nil && !st.OK {
+			err = errors.New(st.Err)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("final sync before promote failed (primary is up, so not promoting): %w", err)
 		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	sh = h.shareLocked(name)
-	sh.Primary, sh.Replica = sh.Replica, sh.Primary
-	sh.Sync = SyncState{}
-	cp := *sh
+	old := sh.Primary
+	sh.Primary = to
+	sh.Replicas = append(slices.DeleteFunc(sh.Replicas, func(r string) bool { return r == to }), old)
+	sh.Sync, sh.Syncs = SyncState{}, nil
+	cp := copyShare(sh)
 	return &cp, h.saveLocked()
 }
 
@@ -589,7 +779,7 @@ func (h *Hub) scheduler(ctx context.Context) {
 		var due []string
 		h.mu.Lock()
 		for _, sh := range h.st.Shares {
-			if sh.Replica != "" && !sh.Sync.Running && time.Since(sh.Sync.At) >= h.every {
+			if len(sh.Replicas) > 0 && !sh.Sync.Running && time.Since(sh.Sync.At) >= h.every {
 				due = append(due, sh.Name)
 			}
 		}

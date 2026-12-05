@@ -78,11 +78,14 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, h.listShares(r.Context()))
 	})
 	api.HandleFunc("POST /api/shares", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Name, Server, Replica string }
+		var req struct {
+			Name, Server, Replica string
+			Replicas              []string
+		}
 		if !decode(w, r, &req) {
 			return
 		}
-		sh, err := h.createShare(r.Context(), req.Name, req.Server, req.Replica)
+		sh, err := h.createShare(r.Context(), req.Name, req.Server, append(req.Replicas, req.Replica))
 		if err != nil {
 			apiErr(w, err)
 			return
@@ -90,11 +93,26 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, sh)
 	})
 	api.HandleFunc("PATCH /api/shares/{name}", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Replica string }
+		// {"replicas":[...]} sets the whole list; {"replica":"x"} adds x;
+		// {"replica":""} stops all replication.
+		var req struct {
+			Replica  string
+			Replicas *[]string
+		}
 		if !decode(w, r, &req) {
 			return
 		}
-		if err := h.setReplica(r.Context(), r.PathValue("name"), req.Replica); err != nil {
+		name := r.PathValue("name")
+		var err error
+		switch {
+		case req.Replicas != nil:
+			err = h.setReplicas(r.Context(), name, *req.Replicas)
+		case req.Replica != "":
+			err = h.addReplica(r.Context(), name, req.Replica)
+		default:
+			err = h.setReplicas(r.Context(), name, nil)
+		}
+		if err != nil {
 			apiErr(w, err)
 			return
 		}
@@ -109,7 +127,7 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, st)
 	})
 	api.HandleFunc("POST /api/shares/{name}/promote", func(w http.ResponseWriter, r *http.Request) {
-		sh, err := h.promote(r.Context(), r.PathValue("name"))
+		sh, err := h.promote(r.Context(), r.PathValue("name"), r.URL.Query().Get("replica"))
 		if err != nil {
 			apiErr(w, err)
 			return

@@ -86,7 +86,7 @@ var tools = []tool{
 	},
 	{
 		Name:        "list_shares",
-		Description: "List shares: primary server and site, replica and last sync, usage, and ready-to-use mount commands (mount, fstab, docker volume, compose).",
+		Description: "List shares: primary server and site, replicas and their last sync, usage, and ready-to-use mount commands (mount, fstab, docker volume, compose).",
 		InputSchema: schema(nil, nil),
 		run: func(ctx context.Context, h *Hub, a args) (string, error) {
 			return asJSON(h.listShares(ctx))
@@ -94,14 +94,15 @@ var tools = []tool{
 	},
 	{
 		Name:        "create_share",
-		Description: "Create a share on the chosen server. Pick a server in the same site as the apps that will use it. Optionally name a replica server in another site for async copies.",
+		Description: "Create a share on the chosen server. Pick a server in the same site as the apps that will use it. Optionally name one or more replica servers, ideally in other sites, for async copies.",
 		InputSchema: schema([]string{"name", "server"}, map[string]string{
-			"name":    "share name: lowercase letters, digits and dashes, up to 40 chars",
-			"server":  "server that stores the share (see list_servers)",
-			"replica": "optional replica server, ideally in another site",
+			"name":     "share name: lowercase letters, digits and dashes, up to 40 chars",
+			"server":   "server that stores the share (see list_servers)",
+			"replica":  "optional replica server, ideally in another site",
+			"replicas": "optional comma-separated replica servers, for copies on more than one node",
 		}),
 		run: func(ctx context.Context, h *Hub, a args) (string, error) {
-			sh, err := h.createShare(ctx, a.str("name"), a.str("server"), a.str("replica"))
+			sh, err := h.createShare(ctx, a.str("name"), a.str("server"), append(strings.Split(a.str("replicas"), ","), a.str("replica")))
 			if err != nil {
 				return "", err
 			}
@@ -109,11 +110,39 @@ var tools = []tool{
 		},
 	},
 	{
-		Name:        "set_replica",
-		Description: "Set or clear (empty replica) the replica server of a share. Setting one starts a first sync.",
-		InputSchema: schema([]string{"share"}, map[string]string{"share": "share name", "replica": "replica server, or empty to stop replicating"}),
+		Name:        "add_replica",
+		Description: "Add a replica server to a share (a share can have several). The new replica gets a first sync right away.",
+		InputSchema: schema([]string{"share", "replica"}, map[string]string{"share": "share name", "replica": "server to copy the share to"}),
 		run: func(ctx context.Context, h *Hub, a args) (string, error) {
-			if err := h.setReplica(ctx, a.str("share"), a.str("replica")); err != nil {
+			if err := h.addReplica(ctx, a.str("share"), a.str("replica")); err != nil {
+				return "", err
+			}
+			return "ok", nil
+		},
+	},
+	{
+		Name:        "remove_replica",
+		Description: "Stop copying a share to one replica server. The copy on that server stays on disk.",
+		InputSchema: schema([]string{"share", "replica"}, map[string]string{"share": "share name", "replica": "replica server to drop"}),
+		run: func(ctx context.Context, h *Hub, a args) (string, error) {
+			if err := h.removeReplica(ctx, a.str("share"), a.str("replica")); err != nil {
+				return "", err
+			}
+			return "ok", nil
+		},
+	},
+	{
+		Name:        "set_replica",
+		Description: "Add a replica server to a share, or stop all replication with an empty replica. Kept for older clients; prefer add_replica and remove_replica.",
+		InputSchema: schema([]string{"share"}, map[string]string{"share": "share name", "replica": "replica server to add, or empty to stop replicating"}),
+		run: func(ctx context.Context, h *Hub, a args) (string, error) {
+			var err error
+			if r := a.str("replica"); r != "" {
+				err = h.addReplica(ctx, a.str("share"), r)
+			} else {
+				err = h.setReplicas(ctx, a.str("share"), nil)
+			}
+			if err != nil {
 				return "", err
 			}
 			return "ok", nil
@@ -121,7 +150,7 @@ var tools = []tool{
 	},
 	{
 		Name:        "sync_share",
-		Description: "Copy a share's changes to its replica now and return the result.",
+		Description: "Copy a share's changes to all its replicas now and return the summed result.",
 		InputSchema: schema([]string{"share"}, map[string]string{"share": "share name"}),
 		run: func(ctx context.Context, h *Hub, a args) (string, error) {
 			st, err := h.syncShare(ctx, a.str("share"))
@@ -133,10 +162,10 @@ var tools = []tool{
 	},
 	{
 		Name:        "promote_replica",
-		Description: "Fail a share over to its replica: the replica becomes the primary. If the old primary is still up, a final sync runs first. Clients must remount from the new server.",
-		InputSchema: schema([]string{"share"}, map[string]string{"share": "share name"}),
+		Description: "Fail a share over to one of its replicas: that replica becomes the primary and the old primary becomes a replica. If the old primary is still up, a final sync to the chosen replica runs first. Clients must remount from the new server.",
+		InputSchema: schema([]string{"share"}, map[string]string{"share": "share name", "replica": "replica to promote (default: the first replica)"}),
 		run: func(ctx context.Context, h *Hub, a args) (string, error) {
-			sh, err := h.promote(ctx, a.str("share"))
+			sh, err := h.promote(ctx, a.str("share"), a.str("replica"))
 			if err != nil {
 				return "", err
 			}
@@ -145,7 +174,7 @@ var tools = []tool{
 	},
 	{
 		Name:        "delete_share",
-		Description: "Delete a share and ALL its data on the primary and replica. Irreversible. Requires confirm equal to the share name.",
+		Description: "Delete a share and ALL its data on the primary and every replica. Irreversible. Requires confirm equal to the share name.",
 		InputSchema: schema([]string{"share", "confirm"}, map[string]string{"share": "share name", "confirm": "type the share name again"}),
 		run: func(ctx context.Context, h *Hub, a args) (string, error) {
 			if a.str("confirm") != a.str("share") {
@@ -279,7 +308,7 @@ func (h *Hub) mcp(w http.ResponseWriter, r *http.Request) {
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "dahredi", "version": version.Version},
 			"instructions": "Dahredi is NFS storage spread over several sites. Shares live on one server (pick one in the same site as the apps using it) " +
-				"and may have an async replica in another site. Use list_servers and list_shares first. Mount commands are in list_shares.",
+				"and may have async replicas on other nodes. Use list_servers and list_shares first. Mount commands are in list_shares.",
 		}, nil)
 	case "ping":
 		writeRPC(w, req.ID, map[string]any{}, nil)
