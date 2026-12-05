@@ -24,7 +24,12 @@ import (
 func (h *Hub) Handler() http.Handler {
 	m := http.NewServeMux()
 	ui, _ := fs.Sub(uiFiles, "ui")
-	m.Handle("/", http.FileServerFS(ui))
+	files := http.FileServerFS(ui)
+	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// Revalidate every time so a CDN or browser never serves a UI from an older release.
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	})
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"ok": "true", "version": version.Version})
 	})

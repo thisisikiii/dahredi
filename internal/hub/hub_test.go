@@ -42,6 +42,15 @@ func TestShareLifecycle(t *testing.T) {
 	hs := httptest.NewServer(h.Handler())
 	defer hs.Close()
 
+	// The console must never be served stale from a cache.
+	for _, p := range []string{"/", "/app.js"} {
+		resp, err := http.Get(hs.URL + p)
+		if err != nil || resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-cache" {
+			t.Fatalf("GET %s: %v %v %q", p, err, resp.Status, resp.Header.Get("Cache-Control"))
+		}
+		resp.Body.Close()
+	}
+
 	if _, err := h.createShare(ctx, "data", "a1", "b1"); err != nil {
 		t.Fatal(err)
 	}
