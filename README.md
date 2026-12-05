@@ -62,6 +62,8 @@ docker volume create --driver local --opt type=nfs4 \
 
 The console and the `list_shares` MCP tool print these commands for each share, including fstab and compose forms.
 
+The console also manages a share's files on its primary: edit and save text files, create files and folders, copy, cut and paste, rename, upload, download and delete.
+
 ## Where your data lives
 
 Each share lives on one node. An app on any machine can mount it, but NFS pays the round trip on every file operation, so put a share in the same site as the apps that use it. In our tests a 160 ms link gave 19 MB/s for writes and made small-file work slow.

@@ -2,7 +2,7 @@
 
 This guide shows you how to run day-to-day storage work in Dahredi: sign in, add storage nodes, create shares with one or more replicas, mount them, and fail a share over to another node. It covers the web console first, then the same jobs through the API and MCP.
 
-It describes Dahredi v0.1.3. The README covers building and installing the hub.
+It describes Dahredi v0.1.4. The README covers building and installing the hub.
 
 ## 1. Terms
 
@@ -74,9 +74,18 @@ The client needs the Linux NFSv4 client only. You need no rpcbind, mountd or `nf
 
 Always mount from the **primary**. A replica holds a copy for failover, and the next sync overwrites any change you make on it.
 
-## 6. Browse files
+## 6. Manage files
 
-Click a share name. The detail panel lists folders and files on the primary. Click a folder to open it, click a file to view it, and use the delete button to remove a file or a folder with everything inside. A deleted file leaves the replicas at the next sync.
+Click a share name. The detail panel lists folders and files on the primary. Click a folder to open it. Every change you make here lands on the primary, and the replicas pick it up at the next sync.
+
+- **Edit**: click a file to open it in the editor under the list. Press **Save** or Ctrl+S. A dot after the name marks unsaved changes. The editor keeps the file's permissions, so a script stays executable. **Wrap** toggles line wrap and **Copy all** copies the text. Binary files and files over 2 MB do not open in the editor; press **Download** to get them.
+- **New file or folder**: press **+ File** or **+ Folder** and type a name. A new file opens in the editor.
+- **Copy and move**: press **Copy** or **Cut** on a row, open the target folder, and press **Paste**. If the name is taken, a copy gets a new name such as `report copy.txt`. Paste works inside the same share, and it never overwrites a file. The × next to Paste clears the clipboard.
+- **Rename**: press **Rename** and type a new path inside the share. A path with folders moves the item there and creates missing folders.
+- **Upload**: pick a file and press **Upload here**.
+- **Delete**: press **Delete** on a row. A folder goes with everything inside.
+
+Copy, Cut, Paste, Rename and + Folder need v0.1.4 on the primary node. Upgrade an older node with its install command.
 
 ## 7. Manage replicas
 
@@ -143,6 +152,8 @@ curl -H "Authorization: Bearer $T" -X POST "$H/api/shares/app-data/promote?repli
 | `POST /api/shares/{name}/sync` | sync to all replicas now |
 | `POST /api/shares/{name}/promote?replica=x` | fail over to x (default: the first replica) |
 | `DELETE /api/shares/{name}?confirm={name}` | delete everywhere |
+| `GET`, `PUT`, `DELETE /api/shares/{name}/file?path=p` | read, write or delete a file on the primary |
+| `POST /api/shares/{name}/fs` | `{"op":"copy"\|"move","from":"a","to":"b"}` or `{"op":"mkdir","to":"d"}`; refuses to overwrite |
 
 `GET /api/shares` still returns `replica` and `replicaSite` with the first replica, so clients written for v0.1.x keep working.
 
@@ -183,3 +194,5 @@ The hub serves MCP at `/mcp` with the admin token as a Bearer header, or at `/mc
 | Copy now | Sync now | `sync_share` |
 | Fail over | Promote…, pick the new primary | `promote_replica` |
 | Mount commands | Mount | `list_shares` |
+| Edit a file | click it, Ctrl+S | `read_file`, `write_file` |
+| Copy or move files | Copy or Cut, then Paste | none |
