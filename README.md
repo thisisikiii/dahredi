@@ -1,104 +1,83 @@
-# nfsv4
+# fleetnfs
 
-[![status: experimental](https://img.shields.io/badge/status-experimental-blue)](https://tailscale.com/kb/1167/release-stages/#experimental)
-[![Go Reference](https://pkg.go.dev/badge/github.com/tailscale/nfsv4.svg)](https://pkg.go.dev/github.com/tailscale/nfsv4)
+A small userspace NFS server for Linux. It is one static Go binary (3 MB) that speaks NFSv4.1 and 4.2 on a single TCP port, read-write, with no kernel nfsd, rpcbind or mountd. Idle, it uses about 4 MB of RAM.
 
-`github.com/tailscale/nfsv4` is a Go library for writing read-only NFSv4.1
-servers for virtual filesystems, such as
-[gomodfs](https://github.com/tailscale/gomodfs).
+It started as a fork of [tailscale/nfsv4](https://github.com/tailscale/nfsv4), a well-tested but read-only NFSv4.1 library. fleetnfs adds everything a writable server needs and a disk backend built for speed. The original README is kept in [UPSTREAM-README.md](UPSTREAM-README.md).
 
-It's designed to give the filesystem control rather than hide the protocol:
+## Why it exists
 
-* **Cache control.** Filesystems decide per object whether clients may cache it
-  without revalidating, using NFSv4.1 read delegations on files *and
-  directories*. Immutable subtrees can be cached by clients forever; live
-  objects can be revalidated by clients or recalled by the server when they
-  change.
-* **Filehandles your way.** Implement `nfsv4.FS` with your own opaque
-  filehandles (up to 128 bytes), or use `nodefs` and never think about them:
-  it derives filehandles from paths so they survive server restarts with no
-  persistent state.
-* **No root, no rpcbind.** NFSv4 needs only one TCP port, any port. Clients
-  mount it directly.
+The machines it was built for run a kernel without `CONFIG_NFSD` and without the NFSv3 client. Only the NFSv4.x client is built in. That rules out the kernel NFS server and every NFSv3-only userspace server (go-nfs, unfs3, nfsserve). The options left were:
 
-## Mounting
+| Option | Language | Protocol | Writes | Notes |
+|---|---|---|---|---|
+| NFS-Ganesha | C | v3, v4.0-4.2 | yes | Full featured, many packages and config, heavier |
+| tailscale/nfsv4 | Go | v4.1, 4.2 | no | Clean, tested against the Linux and macOS clients |
+| smallfz/libnfs-go | Go | v4.0 | partial | Experimental |
+| embednfs | Rust | v4.1 | yes | macOS client first |
+| anyvm-org/nfsd | Python | v3, v4.x | yes | One file, not built for speed |
 
-```
-# Linux
-sudo mount -t nfs4 -o vers=4.2,port=2049,ro HOST:/ /mnt
+tailscale/nfsv4 had the best protocol core (sessions, slot replay cache, delegations, conformance tests), so fleetnfs builds on it.
 
-# macOS 26+ (vers=4.1 is required, as plain vers=4 means 4.0; without
-# rsize, macOS reads only 32 KiB at a time; "soft" isn't allowed)
-sudo mount -t nfs -o vers=4.1,port=2049,rdonly,rsize=1048576 HOST:/ /mnt
-```
+## What fleetnfs adds
 
-Try it with the demo server:
+- **Writes.** A `WriteFS` interface and the operations WRITE (unstable and FILE_SYNC), COMMIT, CREATE (directories, symlinks, FIFOs, sockets, devices), REMOVE, RENAME, LINK and SETATTR (mode, owner, group, size, atime, mtime). OPEN accepts write access and all create modes, including EXCLUSIVE4_1 with the verifier kept in the file times so a retransmitted create succeeds.
+- **Real POSIX locks.** Upstream granted every lock as a read lock. fleetnfs tracks byte ranges per lock owner, splits and merges them like `fcntl`, and returns the conflicting lock with NFS4ERR_DENIED. SQLite works on the mount.
+- **A disk backend built on kernel file handles (`diskfs`).** Filehandles come from `name_to_handle_at`, as with the kernel server and Ganesha's VFS backend, so they survive renames and server restarts. Upstream's example backend used paths and reopened the file for every READ.
+  - Each filehandle carries an HMAC-SHA256 tag. `open_by_handle_at` can open any inode on the filesystem, so without the tag a client could forge a handle to a file outside the export.
+  - Open descriptors are cached (LRU, 4096 by default). Reads use `pread` on a cached descriptor. Files are opened for writing only on the first write, so the server never makes a binary busy (ETXTBSY) for local users.
+  - Each operation runs with the caller's AUTH_SYS identity through per-thread `setfsuid`, `setfsgid` and `setgroups`. The kernel checks permissions, and new files belong to the caller. Squash modes `none`, `root` and `all` are available.
+- **A daemon (`cmd/fleetnfs`)** with a client network allowlist (loopback and the Tailscale ranges by default), a persistent filehandle key, and a systemd unit that keeps only the capabilities the server uses.
 
-```
-go run ./cmd/nfs4serve                 # in-memory demo filesystem
-go run ./cmd/nfs4serve -dir ~/go/pkg/mod -immutable
+## Install
+
+```sh
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o fleetnfs ./cmd/fleetnfs
+sudo sh deploy/install.sh          # installs the binary, unit and /etc/default/fleetnfs
 ```
 
-## Using it
+Settings live in `/etc/default/fleetnfs` (export path, listen address, allowed networks, squash). The filehandle key is `/var/lib/fleetnfs/handle.key`. Keep it: if it is lost, every client's filehandles go stale and clients must remount.
 
-With [`nodefs`](https://pkg.go.dev/github.com/tailscale/nfsv4/nodefs), implement a tree of nodes:
+## Mount
 
-```go
-type myDir struct{ /* ... */ }
+Any Linux host with the NFSv4 client. `mount.nfs` (nfs-common) is not needed:
 
-func (d *myDir) Attr(r *nfsv4.Request) (*nfsv4.Attrs, error) {
-	return &nfsv4.Attrs{Type: nfsv4.TypeDir, Mode: 0o555, Change: 1}, nil
-}
-func (d *myDir) Lookup(r *nfsv4.Request, name string) (nodefs.Node, error) { /* ... */ }
-func (d *myDir) ReadDir(r *nfsv4.Request) ([]nodefs.DirEntry, error)       { /* ... */ }
-
-// Optional: let clients cache this directory forever.
-func (d *myDir) CachePolicy(r *nfsv4.Request) nfsv4.Delegation {
-	return nfsv4.Delegation{Grant: true}
-}
-
-// Files implement ReadAt(r, p, off); symlinks implement Readlink(r).
-
-srv := &nfsv4.Server{FS: nodefs.New(root, nil)}
-ln, _ := net.Listen("tcp", ":2049")
-srv.Serve(ln)
+```sh
+sudo mount -t nfs4 -o vers=4.2,port=2049,addr=SERVER_IP SERVER_IP:/ /mnt/nfs
 ```
 
-To change an object that clients may hold delegations for, recall them
-first, then change it, then release:
+`/etc/fstab`:
 
-```go
-release, err := fs.Recall(ctx, srv, "live/status.txt")
-if err != nil {
-	return err
-}
-updateStatus()
-release()
+```
+SERVER_IP:/  /mnt/nfs  nfs4  vers=4.2,port=2049,addr=SERVER_IP,_netdev,nofail  0  0
 ```
 
-See [memfs](./memfs) for a complete example, and the package documentation
-for the details of client caching behavior.
+Docker volume (works in Swarm stacks too, the mount happens on the host):
 
-## Status
+```sh
+docker volume create --driver local \
+  --opt type=nfs4 --opt o=addr=SERVER_IP,vers=4.2,port=2049 --opt device=:/ nfsdata
+```
 
-Tested against the Linux 7.0 kernel client (NFSv4.1 and 4.2) and the macOS
-26 client (NFSv4.1). The tests that mount with the kernel need root or
-passwordless sudo and run with `go test -mount` (or `NFSV4_MOUNT_TEST=1`).
-Among other things, they check:
+```yaml
+volumes:
+  nfsdata:
+    driver: local
+    driver_opts: { type: nfs4, o: "addr=SERVER_IP,vers=4.2,port=2049", device: ":/" }
+```
 
-* reads, directory listings, symlinks, and executing files
-* that with delegations, the Linux client sends *no* requests at all for
-  repeated access to delegated files and directories, even with
-  `actimeo=1`
-* that changes to live files and directories are seen promptly
-* that a mount survives a server restart with a fresh `nodefs` (no state
-  carried over), including open files and processes whose working
-  directory is deep inside the mount
+## Benchmarks
 
-Independent read-only checks with pynfs and Linux client workloads with
-NFSTest are documented in [the testing report](doc/conformance-testing.md).
-See [tests/conformance](tests/conformance) for pinned selections, runners,
-and results. These checks are not a full protocol compliance certification.
+See [BENCHMARKS.md](BENCHMARKS.md).
 
-Read-only only: no writes, no NFSv4.0, no Kerberos, no ACLs or extended
-attributes, no pNFS.
+## Limits
+
+- One export per server process. Run more processes on other ports for more exports.
+- AUTH_SYS only, no Kerberos: anyone allowed to connect can claim any uid. Keep the allowlist tight and use a private network such as Tailscale.
+- No NFSv3 or NFSv4.0, no ACLs or extended attributes, no pNFS, no ALLOCATE, COPY or CLONE.
+- No delegations on the disk backend, so clients revalidate their caches (close-to-open consistency, like most NFS setups).
+- Objects on other filesystems mounted inside the export are hidden.
+- NFS is sensitive to latency. Put the server near its clients: across a 160 ms link a single stream manages about 10 to 20 MB/s and small-file work is slow.
+
+## License
+
+BSD 3-Clause. Original code copyright Tailscale Inc & AUTHORS; additions copyright fleetnfs authors.

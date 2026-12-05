@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -44,6 +45,7 @@ var (
 	maxOpen = flag.Int("maxopen", 4096, "maximum cached open files")
 	verbose = flag.Bool("v", false, "log every operation (slow)")
 	stats   = flag.Duration("stats", 0, "log operation counters at this interval (0 = off)")
+	memMiB  = flag.Int("memlimit", 128, "soft memory limit in MiB (Go GC target)")
 )
 
 func main() {
@@ -60,6 +62,15 @@ func main() {
 		log.Fatal(err)
 	}
 	syscall.Umask(0) // clients send the mode they want
+	debug.SetMemoryLimit(int64(*memMiB) << 20)
+	// Request buffers (up to -maxio each, one per in-flight call) sit in a
+	// pool that only a GC empties. Without allocations no GC runs, so a
+	// burst of large writes would keep its memory. Return it periodically.
+	go func() {
+		for range time.Tick(30 * time.Second) {
+			debug.FreeOSMemory()
+		}
+	}()
 
 	fsys, err := diskfs.New(*export, diskfs.Options{
 		Secret:   key,
