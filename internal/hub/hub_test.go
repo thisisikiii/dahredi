@@ -6,6 +6,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -100,6 +101,54 @@ func TestShareLifecycle(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(rootB, "data/dir/hello.txt")); string(b) != "hello again" {
 		t.Fatalf("replica has %q after change", b)
 	}
+
+	// Copy, move and mkdir run on the primary and never overwrite.
+	fsop := func(op, from, to string) int {
+		req, _ := http.NewRequest("POST", hs.URL+"/api/shares/data/fs", strings.NewReader(fmt.Sprintf(`{"op":%q,"from":%q,"to":%q}`, op, from, to)))
+		req.Header.Set("Authorization", "Bearer "+string(h.admin))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, c := range []struct {
+		op, from, to string
+		code         int
+	}{
+		{"mkdir", "", "empty/sub", 200},
+		{"copy", "dir", "dir2", 200},
+		{"copy", "dir", "dir2", 409},
+		{"copy", "dir", "dir/inner", 400},
+		{"copy", "", "x", 400},
+		{"move", "dir2/hello.txt", "moved.txt", 200},
+		{"move", "nope", "nope2", 404},
+		{"chmod", "dir", "x", 400},
+	} {
+		if got := fsop(c.op, c.from, c.to); got != c.code {
+			t.Fatalf("%s %s %s: got %d, want %d", c.op, c.from, c.to, got, c.code)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(rootA, "data/moved.txt")); string(b) != "hello again" {
+		t.Fatalf("moved file has %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(rootA, "data/dir2/hello.txt")); err == nil {
+		t.Fatal("move left the source")
+	}
+	if fi, err := os.Stat(filepath.Join(rootA, "data/empty/sub")); err != nil || !fi.IsDir() {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if fsop("copy", "../../etc", "x") != 404 || fsop("move", "dir", "../../out") != 200 {
+		t.Fatal("paths are not clamped to the share")
+	}
+	if _, err := os.Stat(filepath.Join(rootA, "data/out/hello.txt")); err != nil {
+		t.Fatal("clamped move went elsewhere")
+	}
+	os.RemoveAll(filepath.Join(rootA, "data/dir2"))
+	os.RemoveAll(filepath.Join(rootA, "data/empty"))
+	os.Remove(filepath.Join(rootA, "data/moved.txt"))
+	os.Rename(filepath.Join(rootA, "data/out"), filepath.Join(rootA, "data/dir"))
 
 	// A replica cannot be the primary, and a second replica gets a first sync.
 	if err := h.addReplica(ctx, "data", "a1"); err == nil {

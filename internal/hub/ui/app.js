@@ -9,6 +9,8 @@ const plural = (n, w) => `${Number(n).toLocaleString()} ${w}${n === 1 ? "" : "s"
 
 let token = localStorage.getItem("dahredi.token") || "";
 let servers = [], shares = [], loadedAt = null, current = null, cwd = "", filter = "all";
+let listing = [], clip = null, editing = null; // clip: {share, path, type, cut}; editing: {path, mode, saved, blob, ro}
+const inDir = (dir, n) => (dir ? dir + "/" : "") + n;
 
 /* ---------- theme ---------- */
 function applyTheme(t) {
@@ -41,16 +43,22 @@ async function busy(btn, label, fn) {
 
 /* ---------- confirm dialog ---------- */
 // ask resolves true/false, or with choices the chosen value (false on cancel).
-function ask({ title, body, ok = "Confirm", typed, choices }) {
+// With field ({label, value}) it shows a text box and resolves with its trimmed value.
+function ask({ title, body, ok = "Confirm", typed, choices, field }) {
   const d = $("#confirmDlg"), input = $("[data-confirm-typed] input", d), ch = $("[data-confirm-choice]", d), sel = $("select", ch);
   ch.hidden = !choices;
   if (choices) { $("[data-confirm-choice-label]", d).textContent = choices.label; sel.innerHTML = choices.options.map((o) => `<option value="${esc(o.value)}">${esc(o.text)}</option>`).join(""); }
   $("[data-confirm-title]", d).textContent = title; $("[data-confirm-body]", d).textContent = body;
-  $("[data-confirm-ok]", d).textContent = ok;
-  $("[data-confirm-typed]", d).hidden = !typed; input.value = "";
+  const okBtn = $("[data-confirm-ok]", d); okBtn.textContent = ok; okBtn.classList.toggle("danger", !field); okBtn.classList.toggle("primary", !!field);
+  $("[data-confirm-typed]", d).hidden = !typed && !field; input.value = field?.value ?? "";
   if (typed) $("[data-confirm-label]", d).textContent = `Type ${typed} to confirm`;
-  d.returnValue = ""; d.showModal(); if (typed) input.focus();
-  return new Promise((res) => d.addEventListener("close", () => { const yes = d.returnValue === "ok" && (!typed || input.value === typed); res(yes && choices ? sel.value : yes); }, { once: true }));
+  if (field) $("[data-confirm-label]", d).textContent = field.label;
+  input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); d.close("ok"); } };
+  d.returnValue = ""; d.showModal(); if (typed || field) input.focus();
+  return new Promise((res) => d.addEventListener("close", () => {
+    const yes = d.returnValue === "ok" && (!typed || input.value === typed);
+    res(field ? (yes && input.value.trim()) || false : yes && choices ? sel.value : yes);
+  }, { once: true }));
 }
 
 /* ---------- auth ---------- */
@@ -90,7 +98,7 @@ async function load() {
   [servers, shares] = await Promise.all([api("GET", "/api/servers"), api("GET", "/api/shares")]);
   loadedAt = Date.now(); render();
 }
-function render() { renderChrome(); renderOverview(); renderShares(); renderNodes(); if (current && !shares.some((s) => s.name === current)) closeDetail(); }
+function render() { renderChrome(); renderOverview(); renderShares(); renderNodes(); if (current && !shares.some((s) => s.name === current)) closeDetail(true); }
 
 function totals() {
   const online = servers.filter((s) => s.online);
@@ -309,7 +317,7 @@ function showInstall(name, cmd) {
 
 /* ---------- delegated actions ---------- */
 document.body.addEventListener("click", guard(async (e) => {
-  const el = e.target.closest("[data-copy],[data-mount],[data-sync],[data-promote],[data-rmrep],[data-del],[data-install],[data-rm],[data-open],[data-dir],[data-view],[data-rmfile]");
+  const el = e.target.closest("[data-copy],[data-mount],[data-sync],[data-promote],[data-rmrep],[data-del],[data-install],[data-rm],[data-open],[data-dir],[data-view],[data-rmfile],[data-fnew],[data-fpaste],[data-fclear],[data-fcopy],[data-fcut],[data-fren],[data-ed]");
   if (!el) return; const d = el.dataset;
   if (d.copy) { await navigator.clipboard.writeText($(d.copy).textContent); toast("Copied"); }
   else if (d.mount) { mountShare = shares.find((s) => s.name === d.mount); $("[data-mount-title]").textContent = "/" + mountShare.name; $("[data-mount-sub]").textContent = `Served by ${mountShare.primary} (${mountShare.site}) at ${servers.find((s) => s.name === mountShare.primary)?.addr || "?"}:2049`; showSnip("command"); $("#mountDlg").showModal(); }
@@ -332,7 +340,7 @@ document.body.addEventListener("click", guard(async (e) => {
   }
   else if (d.del) {
     if (await ask({ title: `Delete share ${d.del}?`, body: "This deletes the share and every file in it, on the primary and on every replica. It cannot be undone.", ok: "Delete share", typed: d.del })) {
-      await api("DELETE", `/api/shares/${d.del}?confirm=${encodeURIComponent(d.del)}`); if (current === d.del) closeDetail(); toast(`Share ${d.del} deleted`); await load();
+      await api("DELETE", `/api/shares/${d.del}?confirm=${encodeURIComponent(d.del)}`); if (current === d.del) closeDetail(true); toast(`Share ${d.del} deleted`); await load();
     }
   }
   else if (d.install) { const r = await api("GET", `/api/servers/${d.install}/install`); showInstall(d.install, r.install); }
@@ -343,12 +351,46 @@ document.body.addEventListener("click", guard(async (e) => {
   }
   else if (d.open) { go("shares"); await openShare(d.open, ""); $("#detail").scrollIntoView({ behavior: "smooth", block: "start" }); }
   else if (d.dir !== undefined) await openShare(current, d.dir);
-  else if (d.view !== undefined) { const t = await api("GET", `/api/shares/${current}/file?path=${encodeURIComponent(d.view)}`); const v = $("#viewer"); v.hidden = false; v.textContent = typeof t === "string" ? t : JSON.stringify(t, null, 2); }
+  else if (d.view !== undefined) await openFile(d.view, d.mode);
   else if (d.rmfile !== undefined) {
     if (await ask({ title: `Delete ${d.rmfile}?`, body: "Folders are deleted with everything inside. The replica drops it at the next sync.", ok: "Delete" })) {
-      await api("DELETE", `/api/shares/${current}/file?path=${encodeURIComponent(d.rmfile)}&recursive=1`); toast(`Deleted ${d.rmfile}`); await openShare(current, cwd);
+      await api("DELETE", `/api/shares/${current}/file?path=${encodeURIComponent(d.rmfile)}&recursive=1`); toast(`Deleted ${d.rmfile}`);
+      if (editing && under(editing.path, d.rmfile)) closeEditor(true);
+      await openShare(current, cwd);
     }
   }
+  else if (d.fnew) {
+    const dir = d.fnew === "dir", n = await ask({ title: dir ? "New folder" : "New file", body: `Created in /${current}${cwd ? "/" + cwd : ""}.`, ok: "Create", field: { label: "Name", value: "" } });
+    if (!n) return;
+    if (listing.some((x) => x.name === n)) throw new Error(`${n} already exists here`);
+    const p = inDir(cwd, n.replace(/^\/+|\/+$/g, ""));
+    if (dir) await api("POST", `/api/shares/${current}/fs`, { op: "mkdir", to: p }); else await rawFile(p, { method: "PUT", body: "" });
+    toast(`Created ${p}`); await openShare(current, cwd); if (!dir) await openFile(p, "");
+  }
+  else if (d.fcopy || d.fcut) {
+    const p = d.fcopy || d.fcut;
+    clip = { share: current, path: p, type: listing.find((x) => inDir(cwd, x.name) === p)?.type, cut: !!d.fcut };
+    toast(`${clip.cut ? "Cut" : "Copied"} ${p}. Open the target folder and press Paste.`); await openShare(current, cwd);
+  }
+  else if (d.fclear !== undefined) { clip = null; await openShare(current, cwd); }
+  else if (d.fpaste !== undefined) {
+    const base = clip.path.split("/").pop();
+    if (clip.cut && inDir(cwd, base) === clip.path) { clip = null; await openShare(current, cwd); return; }
+    const to = inDir(cwd, freeName(base, clip.type === "dir")), cut = clip.cut;
+    await busy(el, "Pasting", () => api("POST", `/api/shares/${current}/fs`, { op: cut ? "move" : "copy", from: clip.path, to }));
+    if (cut) { moved(clip.path, to); clip = null; }
+    toast(`${cut ? "Moved" : "Copied"} to ${to}`); await openShare(current, cwd);
+  }
+  else if (d.fren) {
+    const to = (await ask({ title: `Rename or move ${d.fren}`, body: "Type the new path inside the share. Missing folders are created.", ok: "Rename", field: { label: `Path in /${current}`, value: d.fren } }) || "").replace(/^\/+|\/+$/g, "");
+    if (!to || to === d.fren) return;
+    await api("POST", `/api/shares/${current}/fs`, { op: "move", from: d.fren, to }); moved(d.fren, to); toast(`Renamed to ${to}`); await openShare(current, cwd);
+  }
+  else if (d.ed === "save") await saveFile();
+  else if (d.ed === "close") await closeEditor();
+  else if (d.ed === "wrap") { const s = $("[data-ed-src]"); s.wrap = s.wrap === "off" ? "soft" : "off"; el.textContent = s.wrap === "off" ? "Wrap" : "No wrap"; }
+  else if (d.ed === "copyall") { await navigator.clipboard.writeText($("[data-ed-src]").value); toast("Copied the whole file"); }
+  else if (d.ed === "download") { const a = document.createElement("a"); a.href = URL.createObjectURL(editing.blob); a.download = editing.path.split("/").pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 }));
 document.body.addEventListener("change", guard(async (e) => {
   const name = e.target.dataset?.setReplica; if (!name || !e.target.value) return;
@@ -356,9 +398,10 @@ document.body.addEventListener("change", guard(async (e) => {
 }));
 
 /* ---------- share detail ---------- */
-function closeDetail() { current = null; $("#detail").hidden = true; renderShares(); }
+async function closeDetail(force) { if (!(await closeEditor(force))) return; current = null; $("#detail").hidden = true; renderShares(); }
 async function openShare(name, path) {
   const s = shares.find((x) => x.name === name); if (!s) return;
+  if (current && name !== current && !(await closeEditor())) return;
   current = name; cwd = path; renderShares();
   const box = $("#detail"); box.hidden = false;
   if (!box.dataset.share || box.dataset.share !== name) box.innerHTML = `<div class="skel" style="width:40%"></div>`;
@@ -366,24 +409,30 @@ async function openShare(name, path) {
   const ents = (await api("GET", `/api/shares/${name}/ls?path=${encodeURIComponent(path)}`)) || [];
   const join = (n) => (path ? path + "/" : "") + n, parts = path ? path.split("/") : [];
   ents.sort((a, b) => (a.type === "dir") === (b.type === "dir") ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1);
+  listing = ents;
+  const pasteHere = clip && clip.share === name;
   box.innerHTML = `<div class="detail-head">
       <div><h2 class="mono">${esc(name)}</h2><p class="dim" style="font-size:12px">Stored on ${esc(s.primary)} (${esc(s.site)})${s.replica ? `, replicas on ${reps(s).map((r) => `${esc(r.name)} (${esc(r.site)})`).join(", ")}` : ", single copy"}</p></div>
       <div class="actions"><button class="btn sm" type="button" data-mount="${esc(name)}">Mount commands</button><button class="icon-btn" type="button" id="closeDetail" aria-label="Close files">${icon("x")}</button></div></div>
     <div class="files-bar">
       <nav class="crumbs" aria-label="Path"><button type="button" data-dir="">/${esc(name)}</button>${parts.map((p, i) => `/<button type="button" data-dir="${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join("")}</nav>
-      <form id="upload" class="upload"><input type="file" name="f" required aria-label="File to upload"><button class="btn sm primary">Upload here</button></form>
+      <div class="files-tools">
+        <button class="btn sm" type="button" data-fnew="file">${icon("plus")}File</button>
+        <button class="btn sm" type="button" data-fnew="dir">${icon("plus")}Folder</button>
+        ${pasteHere ? `<button class="btn sm primary" type="button" data-fpaste title="${clip.cut ? "Move" : "Copy"} ${esc(clip.path)} here">Paste ${esc(clip.path.split("/").pop())}</button><button class="icon-btn" type="button" data-fclear aria-label="Clear the clipboard">${icon("x")}</button>` : ""}
+        <form id="upload" class="upload"><input type="file" name="f" required aria-label="File to upload"><button class="btn sm primary">Upload here</button></form>
+      </div>
     </div>
     <div class="files"><table class="tbl"><thead><tr><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody>
       ${path ? `<tr><td colspan="4"><button class="fname" type="button" data-dir="${esc(parts.slice(0, -1).join("/"))}">${icon("up")}..</button></td></tr>` : ""}
       ${ents.map((e) => `<tr>
-        <td>${e.type === "dir" ? `<button class="fname" type="button" data-dir="${esc(join(e.name))}">${icon("folder")}${esc(e.name)}/</button>` : `<button class="fname" type="button" data-view="${esc(join(e.name))}">${icon("file")}${esc(e.name)}</button>`}</td>
+        <td>${e.type === "dir" ? `<button class="fname" type="button" data-dir="${esc(join(e.name))}">${icon("folder")}${esc(e.name)}/</button>` : `<button class="fname" type="button" data-view="${esc(join(e.name))}" data-mode="${esc(e.mode)}" title="Open in the editor">${icon("file")}${esc(e.name)}</button>`}</td>
         <td class="num mono dim">${e.type === "dir" ? "" : fmtBytes(e.size)}</td>
         <td class="mono dim" style="font-size:12px">${new Date(e.mtime * 1000).toLocaleString()}</td>
-        <td><div class="actions"><button class="btn sm danger" type="button" data-rmfile="${esc(join(e.name))}">Delete</button></div></td></tr>`).join("")}
+        <td><div class="actions"><button class="btn sm" type="button" data-fcopy="${esc(join(e.name))}">Copy</button><button class="btn sm" type="button" data-fcut="${esc(join(e.name))}">Cut</button><button class="btn sm" type="button" data-fren="${esc(join(e.name))}">Rename</button><button class="btn sm danger" type="button" data-rmfile="${esc(join(e.name))}">Delete</button></div></td></tr>`).join("")}
       ${!ents.length ? `<tr><td colspan="4"><div class="empty">This folder is empty. Upload a file, or mount the share and write to it.</div></td></tr>` : ""}
-    </tbody></table></div>
-    <pre id="viewer" class="code" hidden></pre>`;
-  $("#closeDetail").onclick = closeDetail;
+    </tbody></table></div>`;
+  $("#closeDetail").onclick = guard(() => closeDetail());
   $("#upload").onsubmit = guard(async (ev) => {
     ev.preventDefault(); const file = ev.target.f.files[0];
     await busy(ev.submitter, "Uploading", async () => {
@@ -393,6 +442,63 @@ async function openShare(name, path) {
     toast(`Uploaded ${file.name}`); await openShare(name, path);
   });
 }
+
+/* ---------- file editor ---------- */
+const under = (p, dir) => p === dir || p.startsWith(dir + "/");
+const edSrc = () => $("[data-ed-src]");
+const dirty = () => !!editing && !editing.ro && edSrc().value !== editing.saved;
+// rawFile reads or writes one file of the open share, as bytes rather than parsed JSON.
+async function rawFile(path, { q = "", ...init } = {}) {
+  const r = await fetch(`/api/shares/${current}/file?path=${encodeURIComponent(path)}${q}`, { ...init, headers: authHeaders() });
+  if (r.status === 401) { signOut(true); throw new Error("Your session ended. Sign in again."); }
+  if (!r.ok) { const t = await r.text(); let m = t || r.statusText; try { m = JSON.parse(t).error || m; } catch {} throw new Error(m); }
+  return r;
+}
+function edState() {
+  $("[data-ed-path]").textContent = `/${current}/${editing.path}${dirty() ? " •" : ""}`;
+  $("[data-ed-meta]").textContent = `${fmtBytes(editing.blob.size)}${editing.mode ? " · " + editing.mode : ""}`;
+  $('[data-ed="save"]').disabled = !dirty();
+}
+async function openFile(path, mode) {
+  if (editing?.path === path) { $("#editor").scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
+  if (!(await closeEditor())) return;
+  const blob = await (await rawFile(path)).blob();
+  const bin = new Uint8Array(await blob.slice(0, 8192).arrayBuffer()).includes(0), big = blob.size > 2 << 20;
+  const text = bin || big ? "" : await blob.text(), src = edSrc(), note = $("[data-ed-note]");
+  editing = { path, mode, saved: text, blob, ro: bin || big };
+  src.value = text; src.hidden = editing.ro; src.scrollTop = 0;
+  note.hidden = !editing.ro; note.textContent = bin ? "Binary file, not shown. Use Download to get it." : "This file is larger than 2 MB. Use Download to get it.";
+  $$('[data-ed="wrap"],[data-ed="copyall"]').forEach((b) => (b.hidden = editing.ro));
+  const ed = $("#editor"); ed.hidden = false; edState();
+  ed.scrollIntoView({ behavior: "smooth", block: "nearest" }); if (!editing.ro) src.focus({ preventScroll: true });
+}
+async function saveFile() {
+  if (!dirty()) return;
+  const v = edSrc().value, p = editing.path;
+  await rawFile(p, { method: "PUT", body: v, q: editing.mode ? `&mode=${editing.mode}` : "" });
+  if (editing?.path !== p) return;
+  editing.saved = v; editing.blob = new Blob([v]); edState(); toast(`Saved ${p}`);
+  if (current) await openShare(current, cwd);
+}
+// closeEditor resolves false when the user keeps unsaved changes.
+async function closeEditor(force) {
+  if (!editing) return true;
+  if (!force && dirty() && !(await ask({ title: "Discard unsaved changes?", body: `${editing.path} has changes that are not saved.`, ok: "Discard" }))) return false;
+  editing = null; $("#editor").hidden = true; return true;
+}
+function moved(from, to) { if (editing && under(editing.path, from)) { editing.path = to + editing.path.slice(from.length); edState(); } }
+// freeName picks "name copy.ext", "name copy 2.ext", ... when name is taken in the open folder.
+function freeName(name, dir) {
+  const taken = new Set(listing.map((x) => x.name)); if (!taken.has(name)) return name;
+  const [, stem, ext = ""] = dir ? [, name] : name.match(/^(.+?)(\.[^.]+)?$/);
+  for (let i = 1; ; i++) { const n = `${stem} copy${i > 1 ? " " + i : ""}${ext}`; if (!taken.has(n)) return n; }
+}
+edSrc().addEventListener("input", () => edState());
+edSrc().addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); saveFile().catch((er) => toast(er.message, true)); }
+  if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); e.target.setRangeText("  ", e.target.selectionStart, e.target.selectionEnd, "end"); edState(); }
+});
+addEventListener("beforeunload", (e) => { if (dirty()) e.preventDefault(); });
 
 /* ---------- refresh, start ---------- */
 $("#reloadBtn").onclick = guard(async (e) => { await busy(e.currentTarget, "Refreshing", load); toast("Status refreshed"); });

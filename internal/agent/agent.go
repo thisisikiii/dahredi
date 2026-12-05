@@ -56,6 +56,7 @@ func New(root string, token []byte) *Agent {
 	m.HandleFunc("GET /v1/raw", a.readFile)
 	m.HandleFunc("PUT /v1/raw", a.writeFile)
 	m.HandleFunc("DELETE /v1/raw", a.removeFile)
+	m.HandleFunc("POST /v1/fsop", a.fsop)
 	m.HandleFunc("GET /v1/manifest", a.manifest)
 	m.HandleFunc("POST /v1/sync", a.sync)
 	a.mux = m

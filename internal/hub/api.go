@@ -4,6 +4,7 @@
 package hub
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"strings"
 	"text/template"
 	"time"
 
@@ -163,6 +165,19 @@ func (h *Hub) Handler() http.Handler {
 	api.HandleFunc("DELETE /api/shares/{name}/file", func(w http.ResponseWriter, r *http.Request) {
 		h.proxyFile(w, r, "DELETE")
 	})
+	api.HandleFunc("POST /api/shares/{name}/fs", func(w http.ResponseWriter, r *http.Request) {
+		var op agent.FSOp
+		if !decode(w, r, &op) {
+			return
+		}
+		op.Share = r.PathValue("name")
+		out, err := h.fsop(r.Context(), op)
+		if err != nil {
+			apiErr(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	m.Handle("/api/", h.consoleAuth(api))
 	h.ssoRoutes(m)
 
@@ -240,6 +255,20 @@ func (h *Hub) ls(r *http.Request, share, path string) ([]agent.Entry, error) {
 	var ents []agent.Entry
 	err = h.call(r.Context(), p, "GET", "/v1/ls", url.Values{"share": {share}, "path": {path}}, nil, &ents)
 	return ents, err
+}
+
+// fsop runs a copy, move or mkdir on the share's primary.
+func (h *Hub) fsop(ctx context.Context, op agent.FSOp) (map[string]string, error) {
+	p, err := h.primaryOf(op.Share)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]string
+	err = h.callTimeout(ctx, p, 10*time.Minute, "POST", "/v1/fsop", nil, op, &out)
+	if es := (*errStatus)(nil); errors.As(err, &es) && es.code == http.StatusNotFound && strings.Contains(es.msg, "404 page not found") {
+		return nil, &errStatus{http.StatusNotImplemented, fmt.Sprintf("%s runs an older Dahredi node without copy and move; upgrade it with its install command", p.Name)}
+	}
+	return out, err
 }
 
 // proxyFile passes file reads, writes and deletes to the share's primary.
