@@ -3,7 +3,7 @@
 
 //go:build linux || darwin
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"errors"
@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/internal/testfs"
-	"github.com/thisisikiii/fleetnfs/memfs"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/internal/testfs"
+	"github.com/thisisikiii/dahredi/memfs"
 )
 
 const idleDeep = "deep/l1/l2/l3/l4/l5/l6/l7/l8"
@@ -37,7 +37,7 @@ var idleFiles = map[string]string{
 // filehandles are stale and look everything up again.
 func TestKernelIdleServerRestart(t *testing.T) {
 	type instance struct {
-		fs        nfsv4.FS
+		fs        dahredi.FS
 		staleHits func() int64
 	}
 	newRaw := func(gen uint64) instance {
@@ -48,7 +48,7 @@ func TestKernelIdleServerRestart(t *testing.T) {
 		for _, p := range slices.Sorted(maps.Keys(idleFiles)) {
 			fs.WriteFile("/"+p, []byte(idleFiles[p]), 0o444)
 		}
-		fs.DelegatePolicy = func(string, *nfsv4.Attrs) nfsv4.Delegation { return nfsv4.Delegation{Grant: true} }
+		fs.DelegatePolicy = func(string, *dahredi.Attrs) dahredi.Delegation { return dahredi.Delegation{Grant: true} }
 		return instance{fs.WithDelegator(), fs.StaleHits.Load}
 	}
 	newNodefs := func(uint64) instance {
@@ -79,7 +79,7 @@ func TestKernelIdleServerRestart(t *testing.T) {
 			// while the server is down.
 			const lease = 5 * time.Second
 			fs1 := tt.newFS(1)
-			srv1 := &nfsv4.Server{FS: fs1.fs, Logf: t.Logf, LeaseTime: lease}
+			srv1 := &dahredi.Server{FS: fs1.fs, Logf: t.Logf, LeaseTime: lease}
 			go srv1.Serve(ln)
 			dir := mountPort(t, port, latestVersion(), "actimeo=2")
 
@@ -105,7 +105,7 @@ func TestKernelIdleServerRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			fs2 := tt.newFS(2)
-			srv2 := &nfsv4.Server{FS: fs2.fs, Logf: t.Logf, LeaseTime: lease, Debugf: debugf(t)}
+			srv2 := &dahredi.Server{FS: fs2.fs, Logf: t.Logf, LeaseTime: lease, Debugf: debugf(t)}
 			go srv2.Serve(ln2)
 			// Let the client idle a bit with the new server, past its
 			// attribute cache timeout.

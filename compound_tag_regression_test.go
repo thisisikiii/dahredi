@@ -1,35 +1,35 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"fmt"
 	"testing"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/internal/testfs"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/internal/testfs"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 func TestFSConformanceCompoundTag(t *testing.T) {
-	c := newTestServer(t, &nfsv4.Server{
+	c := newTestServer(t, &dahredi.Server{
 		FS: testfs.New(),
 	})
 	for _, minor := range []uint32{1, 2} {
 		for _, tt := range []struct {
 			tag  string
-			want nfsv4.Status
+			want dahredi.Status
 		}{
-			{"\xc0\xc1", nfsv4.ErrInval},
-			{"\x80", nfsv4.ErrInval},
-			{"\xe2\x82", nfsv4.ErrInval},
-			{"\xed\xa0\x80", nfsv4.ErrInval},
-			{"\xf4\x90\x80\x80", nfsv4.ErrInval},
-			{"", nfsv4.OK},
-			{"tag test", nfsv4.OK},
-			{"世界\x00/", nfsv4.OK},
-			{"\ufffd", nfsv4.OK},
+			{"\xc0\xc1", dahredi.ErrInval},
+			{"\x80", dahredi.ErrInval},
+			{"\xe2\x82", dahredi.ErrInval},
+			{"\xed\xa0\x80", dahredi.ErrInval},
+			{"\xf4\x90\x80\x80", dahredi.ErrInval},
+			{"", dahredi.OK},
+			{"tag test", dahredi.OK},
+			{"世界\x00/", dahredi.OK},
+			{"\ufffd", dahredi.OK},
 		} {
 			t.Run(fmt.Sprintf("%d/%x", minor, tt.tag), func(t *testing.T) {
 				var e xdr.Encoder
@@ -41,7 +41,7 @@ func TestFSConformanceCompoundTag(t *testing.T) {
 					t.Fatal(err)
 				}
 				d := xdr.NewDecoder(res)
-				st := nfsv4.Status(d.Uint32())
+				st := dahredi.Status(d.Uint32())
 				tag := d.String(1024)
 				nres := d.Uint32()
 				if st != tt.want || tag != tt.tag || nres != 0 || d.Err() != nil {

@@ -13,9 +13,9 @@ import (
 	"net"
 	"sync"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/internal/oncrpc"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 // Client is a connection to an NFSv4 server.
@@ -160,12 +160,12 @@ func (c *Client) Call(proc uint32, args []byte) ([]byte, error) {
 type Compound struct {
 	E   xdr.Encoder
 	n   int
-	ops []nfsv4.Op
+	ops []dahredi.Op
 }
 
 // Op appends an operation; the caller then encodes its arguments to
 // b.E.
-func (b *Compound) Op(op nfsv4.Op) *xdr.Encoder {
+func (b *Compound) Op(op dahredi.Op) *xdr.Encoder {
 	b.E.Uint32(uint32(op))
 	b.n++
 	b.ops = append(b.ops, op)
@@ -178,20 +178,20 @@ type Result struct {
 	Tag    string
 	NumRes int
 	D      *xdr.Decoder // positioned at the first result
-	ops    []nfsv4.Op
+	ops    []dahredi.Op
 	idx    int
 
 	// SeqFlags are the SEQUENCE status flags, set by DoSeq.
 	SeqFlags uint32
 }
 
-// Status is an alias for nfsv4.Status.
-type Status = nfsv4.Status
+// Status is an alias for dahredi.Status.
+type Status = dahredi.Status
 
 // Next reads the next result's operation number and status, checking the
 // operation is the expected one.
-func (r *Result) Next(op nfsv4.Op) (Status, error) {
-	got := nfsv4.Op(r.D.Uint32())
+func (r *Result) Next(op dahredi.Op) (Status, error) {
+	got := dahredi.Op(r.D.Uint32())
 	st := Status(r.D.Uint32())
 	if err := r.D.Err(); err != nil {
 		return 0, err
@@ -230,7 +230,7 @@ func (c *Client) Do(b *Compound) (*Result, error) {
 // records the client ID.
 func (c *Client) ExchangeID(owner string, verifier uint64) (seq uint32, flags uint32, err error) {
 	var b Compound
-	e := b.Op(nfsv4.OpExchangeID)
+	e := b.Op(dahredi.OpExchangeID)
 	e.Uint64(verifier)
 	e.String(owner)
 	e.Uint32(0x101)
@@ -240,11 +240,11 @@ func (c *Client) ExchangeID(owner string, verifier uint64) (seq uint32, flags ui
 	if err != nil {
 		return 0, 0, err
 	}
-	st, err := r.Next(nfsv4.OpExchangeID)
+	st, err := r.Next(dahredi.OpExchangeID)
 	if err != nil {
 		return 0, 0, err
 	}
-	if st != nfsv4.OK {
+	if st != dahredi.OK {
 		return 0, 0, st
 	}
 	c.ClientID = r.D.Uint64()
@@ -257,7 +257,7 @@ func (c *Client) ExchangeID(owner string, verifier uint64) (seq uint32, flags ui
 // backchannel if back is set.
 func (c *Client) CreateSession(seq uint32, slots int, back bool) error {
 	var b Compound
-	e := b.Op(nfsv4.OpCreateSession)
+	e := b.Op(dahredi.OpCreateSession)
 	e.Uint64(c.ClientID)
 	e.Uint32(seq)
 	if back {
@@ -281,11 +281,11 @@ func (c *Client) CreateSession(seq uint32, slots int, back bool) error {
 	if err != nil {
 		return err
 	}
-	st, err := r.Next(nfsv4.OpCreateSession)
+	st, err := r.Next(dahredi.OpCreateSession)
 	if err != nil {
 		return err
 	}
-	if st != nfsv4.OK {
+	if st != dahredi.OK {
 		return st
 	}
 	copy(c.SessionID[:], r.D.FixedOpaque(16))
@@ -329,7 +329,7 @@ func (c *Client) Seq() (*Compound, int) {
 	seq := c.SlotSeq[slot]
 	c.slotMu.Unlock()
 	var b Compound
-	e := b.Op(nfsv4.OpSequence)
+	e := b.Op(dahredi.OpSequence)
 	e.FixedOpaque(c.SessionID[:])
 	e.Uint32(seq)
 	e.Uint32(uint32(slot))
@@ -346,11 +346,11 @@ func (c *Client) DoSeq(b *Compound, slot int) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := r.Next(nfsv4.OpSequence)
+	st, err := r.Next(dahredi.OpSequence)
 	if err != nil {
 		return nil, err
 	}
-	if st != nfsv4.OK {
+	if st != dahredi.OK {
 		return r, fmt.Errorf("SEQUENCE: %w", st)
 	}
 	r.D.FixedOpaque(16)

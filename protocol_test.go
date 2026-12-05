@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"context"
@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/internal/nfs4client"
-	"github.com/thisisikiii/fleetnfs/internal/testfs"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/internal/nfs4client"
+	"github.com/thisisikiii/dahredi/internal/testfs"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 // newTestServer starts srv on a loopback listener and returns a connected
 // client without a session.
-func newTestServer(t *testing.T, srv *nfsv4.Server) *nfs4client.Client {
+func newTestServer(t *testing.T, srv *dahredi.Server) *nfs4client.Client {
 	t.Helper()
 	if srv.Logf == nil {
 		srv.Logf = t.Logf
@@ -47,7 +47,7 @@ func dialTestServer(t *testing.T, addr string) *nfs4client.Client {
 }
 
 // newSessionClient returns a client with a session to a server for fs.
-func newSessionClient(t *testing.T, srv *nfsv4.Server, back bool) *nfs4client.Client {
+func newSessionClient(t *testing.T, srv *dahredi.Server, back bool) *nfs4client.Client {
 	t.Helper()
 	c := newTestServer(t, srv)
 	if err := c.Setup(t.Name(), back); err != nil {
@@ -56,18 +56,18 @@ func newSessionClient(t *testing.T, srv *nfsv4.Server, back bool) *nfs4client.Cl
 	return c
 }
 
-func must(t *testing.T, r *nfs4client.Result, op nfsv4.Op) {
+func must(t *testing.T, r *nfs4client.Result, op dahredi.Op) {
 	t.Helper()
 	st, err := r.Next(op)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st != nfsv4.OK {
+	if st != dahredi.OK {
 		t.Fatalf("%v: %v", op, st)
 	}
 }
 
-func expect(t *testing.T, r *nfs4client.Result, op nfsv4.Op, want nfsv4.Status) {
+func expect(t *testing.T, r *nfs4client.Result, op dahredi.Op, want dahredi.Status) {
 	t.Helper()
 	st, err := r.Next(op)
 	if err != nil {
@@ -85,8 +85,8 @@ func skipBitmap(d *xdr.Decoder) {
 	}
 }
 
-func encodeBitmap(e *xdr.Encoder, attrs ...nfsv4.Attr) {
-	m := nfsv4.MakeAttrMask(attrs...)
+func encodeBitmap(e *xdr.Encoder, attrs ...dahredi.Attr) {
+	m := dahredi.MakeAttrMask(attrs...)
 	var w [3]uint32
 	for _, a := range m.All() {
 		w[a/32] |= 1 << (a % 32)
@@ -99,57 +99,57 @@ func encodeBitmap(e *xdr.Encoder, attrs ...nfsv4.Attr) {
 
 // lookupPath appends PUTROOTFH and LOOKUPs for each component of p.
 func lookupPath(b *nfs4client.Compound, comps ...string) {
-	b.Op(nfsv4.OpPutRootFH)
+	b.Op(dahredi.OpPutRootFH)
 	for _, c := range comps {
-		b.Op(nfsv4.OpLookup).String(c)
+		b.Op(dahredi.OpLookup).String(c)
 	}
 }
 
 func skipLookups(t *testing.T, r *nfs4client.Result, n int) {
 	t.Helper()
-	must(t, r, nfsv4.OpPutRootFH)
+	must(t, r, dahredi.OpPutRootFH)
 	for range n {
-		must(t, r, nfsv4.OpLookup)
+		must(t, r, dahredi.OpLookup)
 	}
 }
 
 func TestNullProc(t *testing.T) {
-	c := newTestServer(t, &nfsv4.Server{FS: testfs.New()})
+	c := newTestServer(t, &dahredi.Server{FS: testfs.New()})
 	if _, err := c.Call(0, nil); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestMinorVersionMismatch(t *testing.T) {
-	c := newTestServer(t, &nfsv4.Server{FS: testfs.New()})
+	c := newTestServer(t, &dahredi.Server{FS: testfs.New()})
 	c.MinorVersion = 0
 	var b nfs4client.Compound
-	b.Op(nfsv4.OpPutRootFH)
+	b.Op(dahredi.OpPutRootFH)
 	r, err := c.Do(&b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != nfsv4.ErrMinorVersMismatch || r.NumRes != 0 {
+	if r.Status != dahredi.ErrMinorVersMismatch || r.NumRes != 0 {
 		t.Errorf("got %v with %d results", r.Status, r.NumRes)
 	}
 }
 
 func TestOpNotInSession(t *testing.T) {
-	c := newTestServer(t, &nfsv4.Server{FS: testfs.New()})
+	c := newTestServer(t, &dahredi.Server{FS: testfs.New()})
 	var b nfs4client.Compound
-	b.Op(nfsv4.OpPutRootFH)
-	b.Op(nfsv4.OpGetFH)
+	b.Op(dahredi.OpPutRootFH)
+	b.Op(dahredi.OpGetFH)
 	r, err := c.Do(&b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != nfsv4.ErrOpNotInSession || r.NumRes != 1 {
+	if r.Status != dahredi.ErrOpNotInSession || r.NumRes != 1 {
 		t.Errorf("got %v with %d results", r.Status, r.NumRes)
 	}
 }
 
 func TestExchangeIDConfirmed(t *testing.T) {
-	c := newTestServer(t, &nfsv4.Server{FS: testfs.New()})
+	c := newTestServer(t, &dahredi.Server{FS: testfs.New()})
 	seq, flags, err := c.ExchangeID("owner", 1)
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestExchangeIDConfirmed(t *testing.T) {
 		t.Errorf("CREATE_SESSION replay returned a different session")
 	}
 	// A wrong sequence is misordered.
-	if err := c.CreateSession(seq+5, 4, false); !errors.Is(err, nfsv4.ErrSeqMisordered) {
+	if err := c.CreateSession(seq+5, 4, false); !errors.Is(err, dahredi.ErrSeqMisordered) {
 		t.Errorf("misordered CREATE_SESSION: %v", err)
 	}
 	// EXCHANGE_ID again with the same verifier returns the confirmed
@@ -195,7 +195,7 @@ func TestExchangeIDConfirmed(t *testing.T) {
 	}
 	// A stale client ID.
 	c.ClientID = 12345
-	if err := c.CreateSession(1, 4, false); !errors.Is(err, nfsv4.ErrStaleClientID) {
+	if err := c.CreateSession(1, 4, false); !errors.Is(err, dahredi.ErrStaleClientID) {
 		t.Errorf("CREATE_SESSION with bogus client ID: %v", err)
 	}
 }
@@ -204,85 +204,85 @@ func TestExchangeIDConfirmed(t *testing.T) {
 // PUTROOTFH and GETFH.
 func rawSeq(c *nfs4client.Client, seq, slot uint32, cacheThis bool) *nfs4client.Compound {
 	var b nfs4client.Compound
-	e := b.Op(nfsv4.OpSequence)
+	e := b.Op(dahredi.OpSequence)
 	e.FixedOpaque(c.SessionID[:])
 	e.Uint32(seq)
 	e.Uint32(slot)
 	e.Uint32(slot)
 	e.Bool(cacheThis)
-	b.Op(nfsv4.OpPutRootFH)
-	b.Op(nfsv4.OpGetFH)
+	b.Op(dahredi.OpPutRootFH)
+	b.Op(dahredi.OpGetFH)
 	return &b
 }
 
 func TestSequenceSlots(t *testing.T) {
-	c := newSessionClient(t, &nfsv4.Server{FS: testfs.New()}, false)
-	do := func(seq, slot uint32, cacheThis bool) (*nfs4client.Result, nfsv4.Status) {
+	c := newSessionClient(t, &dahredi.Server{FS: testfs.New()}, false)
+	do := func(seq, slot uint32, cacheThis bool) (*nfs4client.Result, dahredi.Status) {
 		t.Helper()
 		r, err := c.Do(rawSeq(c, seq, slot, cacheThis))
 		if err != nil {
 			t.Fatal(err)
 		}
-		st, err := r.Next(nfsv4.OpSequence)
+		st, err := r.Next(dahredi.OpSequence)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return r, st
 	}
-	if _, st := do(1, 0, true); st != nfsv4.OK {
+	if _, st := do(1, 0, true); st != dahredi.OK {
 		t.Fatalf("first SEQUENCE: %v", st)
 	}
 	// A replay of a cached request gets the cached reply.
-	if r, st := do(1, 0, true); st != nfsv4.OK || r.NumRes != 3 {
+	if r, st := do(1, 0, true); st != dahredi.OK || r.NumRes != 3 {
 		t.Errorf("replay: %v, %d results", st, r.NumRes)
 	}
-	if _, st := do(2, 0, false); st != nfsv4.OK {
+	if _, st := do(2, 0, false); st != dahredi.OK {
 		t.Fatalf("second SEQUENCE: %v", st)
 	}
 	// A replay of an uncached request.
-	if r, st := do(2, 0, false); st != nfsv4.OK || r.Status != nfsv4.ErrRetryUncachedRep || r.NumRes != 2 {
+	if r, st := do(2, 0, false); st != dahredi.OK || r.Status != dahredi.ErrRetryUncachedRep || r.NumRes != 2 {
 		t.Fatalf("uncached replay: SEQUENCE %v, compound %v, %d results", st, r.Status, r.NumRes)
 	} else {
 		r.D.FixedOpaque(36)
-		expect(t, r, nfsv4.OpPutRootFH, nfsv4.ErrRetryUncachedRep)
+		expect(t, r, dahredi.OpPutRootFH, dahredi.ErrRetryUncachedRep)
 		if r.D.Err() != nil || r.D.Remaining() != 0 {
 			t.Fatalf("uncached replay has malformed or extra results: %v", r.D.Err())
 		}
 	}
-	if _, st := do(5, 0, false); st != nfsv4.ErrSeqMisordered {
+	if _, st := do(5, 0, false); st != dahredi.ErrSeqMisordered {
 		t.Errorf("misordered: %v", st)
 	}
-	if _, st := do(1, 1, false); st != nfsv4.OK {
+	if _, st := do(1, 1, false); st != dahredi.OK {
 		t.Errorf("other slot: %v", st)
 	}
-	if _, st := do(1, 100, false); st != nfsv4.ErrBadSlot {
+	if _, st := do(1, 100, false); st != dahredi.ErrBadSlot {
 		t.Errorf("bad slot: %v", st)
 	}
 	c.SessionID[0] ^= 0xff
-	if _, st := do(3, 0, false); st != nfsv4.ErrBadSession {
+	if _, st := do(3, 0, false); st != dahredi.ErrBadSession {
 		t.Errorf("bad session: %v", st)
 	}
 }
 
 func TestLookupGetAttr(t *testing.T) {
 	fs := newTestTree()
-	c := newSessionClient(t, &nfsv4.Server{FS: fs}, false)
+	c := newSessionClient(t, &dahredi.Server{FS: fs}, false)
 
 	b, slot := c.Seq()
 	lookupPath(b, "sub", "exec.sh")
-	b.Op(nfsv4.OpGetFH)
-	encodeBitmap(b.Op(nfsv4.OpGetAttr), nfsv4.AttrType, nfsv4.AttrSize, nfsv4.AttrMode, nfsv4.AttrOwner, nfsv4.AttrNumLinks)
+	b.Op(dahredi.OpGetFH)
+	encodeBitmap(b.Op(dahredi.OpGetAttr), dahredi.AttrType, dahredi.AttrSize, dahredi.AttrMode, dahredi.AttrOwner, dahredi.AttrNumLinks)
 	r, err := c.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	skipLookups(t, r, 2)
-	must(t, r, nfsv4.OpGetFH)
+	must(t, r, dahredi.OpGetFH)
 	fh := r.D.Opaque(128)
 	if string(fh) != string(fs.Handle("/sub/exec.sh")) {
 		t.Errorf("GETFH = %x", fh)
 	}
-	must(t, r, nfsv4.OpGetAttr)
+	must(t, r, dahredi.OpGetAttr)
 	skipBitmap(r.D)
 	vals := xdr.NewDecoder(r.D.Opaque(1000))
 	typ, size, mode := vals.Uint32(), vals.Uint64(), vals.Uint32()
@@ -293,12 +293,12 @@ func TestLookupGetAttr(t *testing.T) {
 
 	for _, tt := range []struct {
 		name string
-		want nfsv4.Status
+		want dahredi.Status
 	}{
-		{"nope", nfsv4.ErrNoEnt},
-		{"..", nfsv4.ErrBadName},
-		{"a/b", nfsv4.ErrBadChar},
-		{"", nfsv4.ErrInval},
+		{"nope", dahredi.ErrNoEnt},
+		{"..", dahredi.ErrBadName},
+		{"a/b", dahredi.ErrBadChar},
+		{"", dahredi.ErrInval},
 	} {
 		b, slot := c.Seq()
 		lookupPath(b, tt.name)
@@ -306,8 +306,8 @@ func TestLookupGetAttr(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		must(t, r, nfsv4.OpPutRootFH)
-		expect(t, r, nfsv4.OpLookup, tt.want)
+		must(t, r, dahredi.OpPutRootFH)
+		expect(t, r, dahredi.OpLookup, tt.want)
 	}
 
 	// LOOKUP in a file.
@@ -318,24 +318,24 @@ func TestLookupGetAttr(t *testing.T) {
 		t.Fatal(err)
 	}
 	skipLookups(t, r, 1)
-	expect(t, r, nfsv4.OpLookup, nfsv4.ErrNotDir)
+	expect(t, r, dahredi.OpLookup, dahredi.ErrNotDir)
 
 	// LOOKUPP from the root, and from a subdirectory.
 	b, slot = c.Seq()
-	b.Op(nfsv4.OpPutRootFH)
-	b.Op(nfsv4.OpLookupp)
+	b.Op(dahredi.OpPutRootFH)
+	b.Op(dahredi.OpLookupp)
 	r, _ = c.DoSeq(b, slot)
-	must(t, r, nfsv4.OpPutRootFH)
-	expect(t, r, nfsv4.OpLookupp, nfsv4.ErrNoEnt)
+	must(t, r, dahredi.OpPutRootFH)
+	expect(t, r, dahredi.OpLookupp, dahredi.ErrNoEnt)
 
 	b, slot = c.Seq()
 	lookupPath(b, "sub", "dir")
-	b.Op(nfsv4.OpLookupp)
-	b.Op(nfsv4.OpGetFH)
+	b.Op(dahredi.OpLookupp)
+	b.Op(dahredi.OpGetFH)
 	r, _ = c.DoSeq(b, slot)
 	skipLookups(t, r, 2)
-	must(t, r, nfsv4.OpLookupp)
-	must(t, r, nfsv4.OpGetFH)
+	must(t, r, dahredi.OpLookupp)
+	must(t, r, dahredi.OpGetFH)
 	if fh := r.D.Opaque(128); string(fh) != string(fs.Handle("/sub")) {
 		t.Errorf("LOOKUPP gave %x", fh)
 	}
@@ -343,25 +343,25 @@ func TestLookupGetAttr(t *testing.T) {
 
 func TestReadDirPaging(t *testing.T) {
 	fs := newTestTree()
-	c := newSessionClient(t, &nfsv4.Server{FS: fs}, false)
+	c := newSessionClient(t, &dahredi.Server{FS: fs}, false)
 	var names []string
 	var cookie, verf uint64
 	pages := 0
 	for {
 		b, slot := c.Seq()
 		lookupPath(b, "many")
-		e := b.Op(nfsv4.OpReadDir)
+		e := b.Op(dahredi.OpReadDir)
 		e.Uint64(cookie)
 		e.Uint64(verf)
 		e.Uint32(0)
 		e.Uint32(1024)
-		encodeBitmap(e, nfsv4.AttrType, nfsv4.AttrFileID)
+		encodeBitmap(e, dahredi.AttrType, dahredi.AttrFileID)
 		r, err := c.DoSeq(b, slot)
 		if err != nil {
 			t.Fatal(err)
 		}
 		skipLookups(t, r, 1)
-		must(t, r, nfsv4.OpReadDir)
+		must(t, r, dahredi.OpReadDir)
 		verf = r.D.Uint64()
 		n := 0
 		for r.D.Bool() {
@@ -393,15 +393,15 @@ func TestReadDirPaging(t *testing.T) {
 	// A maxcount too small for even one entry.
 	b, slot := c.Seq()
 	lookupPath(b, "many")
-	e := b.Op(nfsv4.OpReadDir)
+	e := b.Op(dahredi.OpReadDir)
 	e.Uint64(0)
 	e.Uint64(0)
 	e.Uint32(0)
 	e.Uint32(20)
-	encodeBitmap(e, nfsv4.AttrType)
+	encodeBitmap(e, dahredi.AttrType)
 	r, _ := c.DoSeq(b, slot)
 	skipLookups(t, r, 1)
-	expect(t, r, nfsv4.OpReadDir, nfsv4.ErrTooSmall)
+	expect(t, r, dahredi.OpReadDir, dahredi.ErrTooSmall)
 }
 
 // openArgs encodes OPEN arguments for a CLAIM_NULL open of name.
@@ -466,30 +466,30 @@ func decodeOpen(t *testing.T, d *xdr.Decoder) (open stateID, deleg *stateID) {
 
 func TestOpenReadClose(t *testing.T) {
 	fs := newTestTree()
-	c := newSessionClient(t, &nfsv4.Server{FS: fs}, false)
+	c := newSessionClient(t, &dahredi.Server{FS: fs}, false)
 
 	b, slot := c.Seq()
-	b.Op(nfsv4.OpPutRootFH)
-	openArgs(b.Op(nfsv4.OpOpen), 1, "hello.txt")
-	b.Op(nfsv4.OpGetFH)
+	b.Op(dahredi.OpPutRootFH)
+	openArgs(b.Op(dahredi.OpOpen), 1, "hello.txt")
+	b.Op(dahredi.OpGetFH)
 	r, err := c.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpPutRootFH)
-	must(t, r, nfsv4.OpOpen)
+	must(t, r, dahredi.OpPutRootFH)
+	must(t, r, dahredi.OpOpen)
 	sid, deleg := decodeOpen(t, r.D)
 	if deleg != nil {
 		t.Errorf("got a delegation without a Delegator")
 	}
-	must(t, r, nfsv4.OpGetFH)
+	must(t, r, dahredi.OpGetFH)
 	fh := r.D.Opaque(128)
 
-	read := func(s stateID, off uint64, count uint32) (nfsv4.Status, string, bool) {
+	read := func(s stateID, off uint64, count uint32) (dahredi.Status, string, bool) {
 		t.Helper()
 		b, slot := c.Seq()
-		b.Op(nfsv4.OpPutFH).Opaque(fh)
-		e := b.Op(nfsv4.OpRead)
+		b.Op(dahredi.OpPutFH).Opaque(fh)
+		e := b.Op(dahredi.OpRead)
 		s.encode(e)
 		e.Uint64(off)
 		e.Uint32(count)
@@ -497,61 +497,61 @@ func TestOpenReadClose(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		must(t, r, nfsv4.OpPutFH)
-		st, err := r.Next(nfsv4.OpRead)
+		must(t, r, dahredi.OpPutFH)
+		st, err := r.Next(dahredi.OpRead)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st != nfsv4.OK {
+		if st != dahredi.OK {
 			return st, "", false
 		}
 		eof := r.D.Bool()
 		return st, string(r.D.Opaque(1 << 20)), eof
 	}
-	if st, data, eof := read(sid, 0, 5); st != nfsv4.OK || data != "hello" || eof {
+	if st, data, eof := read(sid, 0, 5); st != dahredi.OK || data != "hello" || eof {
 		t.Errorf("READ = %v, %q, %v", st, data, eof)
 	}
-	if st, data, eof := read(sid, 7, 100); st != nfsv4.OK || data != "world\n" || !eof {
+	if st, data, eof := read(sid, 7, 100); st != dahredi.OK || data != "world\n" || !eof {
 		t.Errorf("READ = %v, %q, %v", st, data, eof)
 	}
 	anon := stateID{0, make([]byte, 12)}
-	if st, data, _ := read(anon, 0, 100); st != nfsv4.OK || data != "hello, world\n" {
+	if st, data, _ := read(anon, 0, 100); st != dahredi.OK || data != "hello, world\n" {
 		t.Errorf("anonymous READ = %v, %q", st, data)
 	}
 	old := sid
 	old.seq = 0
-	if st, _, _ := read(old, 0, 1); st != nfsv4.OK {
+	if st, _, _ := read(old, 0, 1); st != dahredi.OK {
 		t.Errorf("READ with seqid 0 = %v", st)
 	}
 
 	// CLOSE, after which the stateid is invalid.
 	b, slot = c.Seq()
-	b.Op(nfsv4.OpPutFH).Opaque(fh)
-	e := b.Op(nfsv4.OpClose)
+	b.Op(dahredi.OpPutFH).Opaque(fh)
+	e := b.Op(dahredi.OpClose)
 	e.Uint32(0)
 	sid.encode(e)
 	r, err = c.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpPutFH)
-	must(t, r, nfsv4.OpClose)
+	must(t, r, dahredi.OpPutFH)
+	must(t, r, dahredi.OpClose)
 	// Reading with a stateid that's no longer valid works (see
 	// checkReadStateID), but not with one for a different file.
-	if st, _, _ := read(sid, 0, 1); st != nfsv4.OK {
+	if st, _, _ := read(sid, 0, 1); st != dahredi.OK {
 		t.Errorf("READ after CLOSE = %v", st)
 	}
 	b, slot = c.Seq()
-	b.Op(nfsv4.OpPutRootFH)
-	openArgs(b.Op(nfsv4.OpOpen), 1, "big.bin")
+	b.Op(dahredi.OpPutRootFH)
+	openArgs(b.Op(dahredi.OpOpen), 1, "big.bin")
 	r, err = c.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpPutRootFH)
-	must(t, r, nfsv4.OpOpen)
+	must(t, r, dahredi.OpPutRootFH)
+	must(t, r, dahredi.OpOpen)
 	other, _ := decodeOpen(t, r.D)
-	if st, _, _ := read(other, 0, 1); st != nfsv4.ErrBadStateID {
+	if st, _, _ := read(other, 0, 1); st != dahredi.ErrBadStateID {
 		t.Errorf("READ with another file's stateid = %v", st)
 	}
 
@@ -559,39 +559,39 @@ func TestOpenReadClose(t *testing.T) {
 	for _, tt := range []struct {
 		access uint32
 		name   string
-		want   nfsv4.Status
+		want   dahredi.Status
 	}{
-		{3, "hello.txt", nfsv4.ErrROFS},
-		{1, "sub", nfsv4.ErrIsDir},
-		{1, "nope", nfsv4.ErrNoEnt},
+		{3, "hello.txt", dahredi.ErrROFS},
+		{1, "sub", dahredi.ErrIsDir},
+		{1, "nope", dahredi.ErrNoEnt},
 	} {
 		b, slot := c.Seq()
-		b.Op(nfsv4.OpPutRootFH)
-		openArgs(b.Op(nfsv4.OpOpen), tt.access, tt.name)
+		b.Op(dahredi.OpPutRootFH)
+		openArgs(b.Op(dahredi.OpOpen), tt.access, tt.name)
 		r, err := c.DoSeq(b, slot)
 		if err != nil {
 			t.Fatal(err)
 		}
-		must(t, r, nfsv4.OpPutRootFH)
-		expect(t, r, nfsv4.OpOpen, tt.want)
+		must(t, r, dahredi.OpPutRootFH)
+		expect(t, r, dahredi.OpOpen, tt.want)
 	}
 }
 
 func TestReadOnlyAndIllegalOps(t *testing.T) {
-	c := newSessionClient(t, &nfsv4.Server{FS: newTestTree()}, false)
+	c := newSessionClient(t, &dahredi.Server{FS: newTestTree()}, false)
 	b, slot := c.Seq()
-	b.Op(nfsv4.OpPutRootFH)
-	b.Op(nfsv4.OpRemove).String("hello.txt")
+	b.Op(dahredi.OpPutRootFH)
+	b.Op(dahredi.OpRemove).String("hello.txt")
 	r, _ := c.DoSeq(b, slot)
-	must(t, r, nfsv4.OpPutRootFH)
-	expect(t, r, nfsv4.OpRemove, nfsv4.ErrROFS)
+	must(t, r, dahredi.OpPutRootFH)
+	expect(t, r, dahredi.OpRemove, dahredi.ErrROFS)
 
 	b, slot = c.Seq()
-	b.Op(nfsv4.OpPutRootFH)
-	b.Op(nfsv4.Op(9999))
+	b.Op(dahredi.OpPutRootFH)
+	b.Op(dahredi.Op(9999))
 	r, _ = c.DoSeq(b, slot)
-	must(t, r, nfsv4.OpPutRootFH)
-	expect(t, r, nfsv4.OpIllegal, nfsv4.ErrOpIllegal)
+	must(t, r, dahredi.OpPutRootFH)
+	expect(t, r, dahredi.OpIllegal, dahredi.ErrOpIllegal)
 }
 
 // recallClient is a test client whose backchannel handler answers
@@ -605,7 +605,7 @@ type recallClient struct {
 	onRecall func(other []byte, fh []byte)
 }
 
-func newRecallClient(t *testing.T, srv *nfsv4.Server) *recallClient {
+func newRecallClient(t *testing.T, srv *dahredi.Server) *recallClient {
 	rc := &recallClient{t: t}
 	rc.Client = newTestServer(t, srv)
 	rc.Callback = rc.handle
@@ -628,8 +628,8 @@ func (rc *recallClient) handle(args []byte) []byte {
 	for range n {
 		op := d.Uint32()
 		e.Uint32(op)
-		switch nfsv4.CBOp(op) {
-		case nfsv4.CBOpSequence:
+		switch dahredi.CBOp(op) {
+		case dahredi.CBOpSequence:
 			sid := d.FixedOpaque(16)
 			seq := d.Uint32()
 			slot := d.Uint32()
@@ -650,7 +650,7 @@ func (rc *recallClient) handle(args []byte) []byte {
 			e.Uint32(slot)
 			e.Uint32(0)
 			e.Uint32(0)
-		case nfsv4.CBOpRecall:
+		case dahredi.CBOpRecall:
 			s := decodeStateID(d)
 			d.Bool()
 			fh := d.Opaque(128)
@@ -663,7 +663,7 @@ func (rc *recallClient) handle(args []byte) []byte {
 			}
 			e.Uint32(0)
 		default:
-			e.Uint32(uint32(nfsv4.ErrNotSupp))
+			e.Uint32(uint32(dahredi.ErrNotSupp))
 			return e.Bytes()
 		}
 	}
@@ -672,48 +672,48 @@ func (rc *recallClient) handle(args []byte) []byte {
 
 func (rc *recallClient) delegReturn(fh []byte, s stateID) error {
 	b, slot := rc.Seq()
-	b.Op(nfsv4.OpPutFH).Opaque(fh)
-	s.encode(b.Op(nfsv4.OpDelegReturn))
+	b.Op(dahredi.OpPutFH).Opaque(fh)
+	s.encode(b.Op(dahredi.OpDelegReturn))
 	r, err := rc.DoSeq(b, slot)
 	if err != nil {
 		return err
 	}
-	r.Next(nfsv4.OpPutFH)
-	st, err := r.Next(nfsv4.OpDelegReturn)
+	r.Next(dahredi.OpPutFH)
+	st, err := r.Next(dahredi.OpDelegReturn)
 	if err != nil {
 		return err
 	}
-	if st != nfsv4.OK {
+	if st != dahredi.OK {
 		return st
 	}
 	return nil
 }
 
-func delegatingServer(fs *testfs.FS) *nfsv4.Server {
-	fs.DelegatePolicy = func(path string, a *nfsv4.Attrs) nfsv4.Delegation {
-		return nfsv4.Delegation{Grant: true}
+func delegatingServer(fs *testfs.FS) *dahredi.Server {
+	fs.DelegatePolicy = func(path string, a *dahredi.Attrs) dahredi.Delegation {
+		return dahredi.Delegation{Grant: true}
 	}
-	return &nfsv4.Server{FS: fs.WithDelegator(), LeaseTime: 2 * time.Second}
+	return &dahredi.Server{FS: fs.WithDelegator(), LeaseTime: 2 * time.Second}
 }
 
 func (rc *recallClient) openDeleg(name string) (fh []byte, deleg stateID) {
 	t := rc.t
 	t.Helper()
 	b, slot := rc.Seq()
-	b.Op(nfsv4.OpPutRootFH)
-	openArgs(b.Op(nfsv4.OpOpen), 1, name)
-	b.Op(nfsv4.OpGetFH)
+	b.Op(dahredi.OpPutRootFH)
+	openArgs(b.Op(dahredi.OpOpen), 1, name)
+	b.Op(dahredi.OpGetFH)
 	r, err := rc.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpPutRootFH)
-	must(t, r, nfsv4.OpOpen)
+	must(t, r, dahredi.OpPutRootFH)
+	must(t, r, dahredi.OpOpen)
 	_, d := decodeOpen(t, r.D)
 	if d == nil {
 		t.Fatal("no delegation granted")
 	}
-	must(t, r, nfsv4.OpGetFH)
+	must(t, r, dahredi.OpGetFH)
 	return r.D.Opaque(128), *d
 }
 
@@ -780,7 +780,7 @@ func TestDelegationRevoked(t *testing.T) {
 	// SEQUENCE now reports revoked state, TEST_STATEID reports it, and
 	// FREE_STATEID clears it.
 	b, slot := rc.Seq()
-	e := b.Op(nfsv4.OpTestStateID)
+	e := b.Op(dahredi.OpTestStateID)
 	e.Uint32(1)
 	deleg.encode(e)
 	r, err := rc.DoSeq(b, slot)
@@ -790,21 +790,21 @@ func TestDelegationRevoked(t *testing.T) {
 	if r.SeqFlags&0x40 == 0 {
 		t.Errorf("SEQUENCE flags %#x lack RECALLABLE_STATE_REVOKED", r.SeqFlags)
 	}
-	must(t, r, nfsv4.OpTestStateID)
-	if n, st := r.D.Uint32(), nfsv4.Status(r.D.Uint32()); n != 1 || st != nfsv4.ErrDelegRevoked {
+	must(t, r, dahredi.OpTestStateID)
+	if n, st := r.D.Uint32(), dahredi.Status(r.D.Uint32()); n != 1 || st != dahredi.ErrDelegRevoked {
 		t.Errorf("TEST_STATEID = %d, %v", n, st)
 	}
 
 	b, slot = rc.Seq()
-	deleg.encode(b.Op(nfsv4.OpFreeStateID))
+	deleg.encode(b.Op(dahredi.OpFreeStateID))
 	r, err = rc.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpFreeStateID)
+	must(t, r, dahredi.OpFreeStateID)
 
 	b, slot = rc.Seq()
-	b.Op(nfsv4.OpPutRootFH)
+	b.Op(dahredi.OpPutRootFH)
 	r, err = rc.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
@@ -822,7 +822,7 @@ func TestGetDirDelegation(t *testing.T) {
 	gdd := func(comps ...string) *nfs4client.Result {
 		b, slot := rc.Seq()
 		lookupPath(b, comps...)
-		e := b.Op(nfsv4.OpGetDirDelegation)
+		e := b.Op(dahredi.OpGetDirDelegation)
 		e.Bool(false)
 		e.Uint32(1)
 		e.Uint32(0)
@@ -842,7 +842,7 @@ func TestGetDirDelegation(t *testing.T) {
 		return r
 	}
 	r := gdd("sub")
-	must(t, r, nfsv4.OpGetDirDelegation)
+	must(t, r, dahredi.OpGetDirDelegation)
 	if st := r.D.Uint32(); st != 0 {
 		t.Fatalf("GDD non-fatal status %d", st)
 	}
@@ -861,21 +861,21 @@ func TestGetDirDelegation(t *testing.T) {
 
 	// Asking again while holding it gets GDD4_UNAVAIL.
 	r = gdd("sub")
-	must(t, r, nfsv4.OpGetDirDelegation)
+	must(t, r, dahredi.OpGetDirDelegation)
 	if st := r.D.Uint32(); st != 1 {
 		t.Errorf("second GDD status %d; want GDD4_UNAVAIL", st)
 	}
 
 	r = gdd("hello.txt")
-	expect(t, r, nfsv4.OpGetDirDelegation, nfsv4.ErrNotDir)
+	expect(t, r, dahredi.OpGetDirDelegation, dahredi.ErrNotDir)
 }
 
 func TestDelegationMaxAge(t *testing.T) {
 	fs := newTestTree()
-	fs.DelegatePolicy = func(path string, a *nfsv4.Attrs) nfsv4.Delegation {
-		return nfsv4.Delegation{Grant: true, MaxAge: 200 * time.Millisecond}
+	fs.DelegatePolicy = func(path string, a *dahredi.Attrs) dahredi.Delegation {
+		return dahredi.Delegation{Grant: true, MaxAge: 200 * time.Millisecond}
 	}
-	srv := &nfsv4.Server{FS: fs.WithDelegator()}
+	srv := &dahredi.Server{FS: fs.WithDelegator()}
 	rc := newRecallClient(t, srv)
 	recalled := make(chan bool, 1)
 	delegc := make(chan stateID, 1)
@@ -895,10 +895,10 @@ func TestDelegationMaxAge(t *testing.T) {
 }
 
 func TestClientExpiry(t *testing.T) {
-	srv := &nfsv4.Server{FS: testfs.New(), LeaseTime: time.Second, ClientExpiry: 2 * time.Second}
+	srv := &dahredi.Server{FS: testfs.New(), LeaseTime: time.Second, ClientExpiry: 2 * time.Second}
 	c := newSessionClient(t, srv, false)
 	b, slot := c.Seq()
-	b.Op(nfsv4.OpPutRootFH)
+	b.Op(dahredi.OpPutRootFH)
 	if _, err := c.DoSeq(b, slot); err != nil {
 		t.Fatal(err)
 	}
@@ -906,7 +906,7 @@ func TestClientExpiry(t *testing.T) {
 	// is kept (the server is courteous).
 	time.Sleep(1500 * time.Millisecond)
 	b, slot = c.Seq()
-	b.Op(nfsv4.OpPutRootFH)
+	b.Op(dahredi.OpPutRootFH)
 	if _, err := c.DoSeq(b, slot); err != nil {
 		t.Fatalf("after lease expiry: %v", err)
 	}
@@ -916,14 +916,14 @@ func TestClientExpiry(t *testing.T) {
 		t.Errorf("clients = %d", st.Clients)
 	}
 	b, slot = c.Seq()
-	b.Op(nfsv4.OpPutRootFH)
-	if _, err := c.DoSeq(b, slot); !errors.Is(err, nfsv4.ErrBadSession) {
+	b.Op(dahredi.OpPutRootFH)
+	if _, err := c.DoSeq(b, slot); !errors.Is(err, dahredi.ErrBadSession) {
 		t.Errorf("after client expiry: %v", err)
 	}
 }
 
 func TestBackchannelRebind(t *testing.T) {
-	srv := &nfsv4.Server{FS: testfs.New()}
+	srv := &dahredi.Server{FS: testfs.New()}
 	c1 := newSessionClient(t, srv, true)
 	addr := c1.RemoteAddr()
 
@@ -945,7 +945,7 @@ func TestBackchannelRebind(t *testing.T) {
 	}
 
 	var bb nfs4client.Compound
-	e := bb.Op(nfsv4.OpBindConnToSession)
+	e := bb.Op(dahredi.OpBindConnToSession)
 	e.FixedOpaque(c2.SessionID[:])
 	e.Uint32(3) // CDFC4_FORE_OR_BOTH
 	e.Bool(false)
@@ -953,7 +953,7 @@ func TestBackchannelRebind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpBindConnToSession)
+	must(t, r, dahredi.OpBindConnToSession)
 	r.D.FixedOpaque(16)
 	if dir := r.D.Uint32(); dir != 3 {
 		t.Errorf("BIND_CONN_TO_SESSION dir = %d; want CDFS4_BOTH", dir)
@@ -970,12 +970,12 @@ func TestBackchannelRebind(t *testing.T) {
 }
 
 func TestSequenceHighestSlot(t *testing.T) {
-	c := newSessionClient(t, &nfsv4.Server{FS: testfs.New()}, false)
+	c := newSessionClient(t, &dahredi.Server{FS: testfs.New()}, false)
 	r, err := c.Do(rawSeq(c, 1, 0, false))
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpSequence)
+	must(t, r, dahredi.OpSequence)
 	r.D.FixedOpaque(16)
 	r.D.Uint32() // seq
 	r.D.Uint32() // slot
@@ -987,21 +987,21 @@ func TestSequenceHighestSlot(t *testing.T) {
 
 func TestReadDirFileHandleOnly(t *testing.T) {
 	fs := newTestTree()
-	c := newSessionClient(t, &nfsv4.Server{FS: fs}, false)
+	c := newSessionClient(t, &dahredi.Server{FS: fs}, false)
 	b, slot := c.Seq()
 	lookupPath(b, "sub")
-	e := b.Op(nfsv4.OpReadDir)
+	e := b.Op(dahredi.OpReadDir)
 	e.Uint64(0)
 	e.Uint64(0)
 	e.Uint32(0)
 	e.Uint32(8192)
-	encodeBitmap(e, nfsv4.AttrFileHandle)
+	encodeBitmap(e, dahredi.AttrFileHandle)
 	r, err := c.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	skipLookups(t, r, 1)
-	must(t, r, nfsv4.OpReadDir)
+	must(t, r, dahredi.OpReadDir)
 	r.D.Uint64()
 	n := 0
 	for r.D.Bool() {

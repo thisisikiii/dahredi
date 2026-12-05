@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"errors"
@@ -9,8 +9,8 @@ import (
 	"runtime/debug"
 	"unicode/utf8"
 
-	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/oncrpc"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 // maxCompoundOps bounds the number of operations in a COMPOUND, before a
@@ -285,7 +285,7 @@ func (cp *compound) run(args []byte, e *xdr.Encoder) {
 			// LOCK and LOCKT return the conflicting lock with NFS4ERR_DENIED.
 			e.Truncate(bodyStart)
 		}
-		cp.s.debugf("nfsv4: %v op %d/%d %v: %v", cp.c.nc.RemoteAddr(), i+1, cp.numOps, op, status)
+		cp.s.debugf("dahredi: %v op %d/%d %v: %v", cp.c.nc.RemoteAddr(), i+1, cp.numOps, op, status)
 		if status != OK {
 			break
 		}
@@ -330,7 +330,7 @@ func (cp *compound) dispatch(op Op, d *xdr.Decoder, e *xdr.Encoder) (status Stat
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			cp.s.logf("nfsv4: panic in %v: %v\n%s", op, r, debug.Stack())
+			cp.s.logf("dahredi: panic in %v: %v\n%s", op, r, debug.Stack())
 			status = ErrServerFault
 		}
 	}()
@@ -367,11 +367,11 @@ func (cp *compound) afterReplySent() {
 func (cp *compound) fsErr(op string, err error) Status {
 	st, ok := statusOf(err)
 	if !ok {
-		cp.s.logf("nfsv4: FS.%s: %v", op, err)
+		cp.s.logf("dahredi: FS.%s: %v", op, err)
 	}
 	if st == OK {
 		// Defensive: an error that maps to OK is a bug in the FS.
-		cp.s.logf("nfsv4: FS.%s returned an error with status OK: %v", op, err)
+		cp.s.logf("dahredi: FS.%s returned an error with status OK: %v", op, err)
 		st = ErrServerFault
 	}
 	return st
@@ -446,7 +446,7 @@ func (cp *compound) getAttrs(want AttrMask) (*Attrs, Status) {
 		return nil, cp.fsErr("GetAttr", err)
 	}
 	if a == nil {
-		cp.s.logf("nfsv4: FS.GetAttr returned nil attributes")
+		cp.s.logf("dahredi: FS.GetAttr returned nil attributes")
 		return nil, ErrServerFault
 	}
 	cp.curAttrs = a

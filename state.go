@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/oncrpc"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 type sessionID [sessionIDSize]byte
@@ -543,7 +543,7 @@ func (m *stateManager) reap(now time.Time) {
 			limit = m.s.LeaseTime
 		}
 		if now.Sub(cl.lastRenew) > limit {
-			m.s.debugf("nfsv4: expiring client %#x (%s)", cl.id, cl.info.ImplName)
+			m.s.debugf("dahredi: expiring client %#x (%s)", cl.id, cl.info.ImplName)
 			m.destroyClientLocked(cl)
 		}
 	}

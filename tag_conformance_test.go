@@ -1,29 +1,29 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"fmt"
 	"testing"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/internal/testfs"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/internal/testfs"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 func TestTagConformance(t *testing.T) {
-	c := newTestServer(t, &nfsv4.Server{
+	c := newTestServer(t, &dahredi.Server{
 		FS: testfs.New(),
 	})
-	check := func(t *testing.T, tag string, minor uint32, withOp bool, want nfsv4.Status) {
+	check := func(t *testing.T, tag string, minor uint32, withOp bool, want dahredi.Status) {
 		t.Helper()
 		var e xdr.Encoder
 		e.String(tag)
 		e.Uint32(minor)
 		if withOp {
 			e.Uint32(1)
-			e.Uint32(uint32(nfsv4.OpIllegal))
+			e.Uint32(uint32(dahredi.OpIllegal))
 		} else {
 			e.Uint32(0)
 		}
@@ -32,7 +32,7 @@ func TestTagConformance(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := xdr.NewDecoder(res)
-		status := nfsv4.Status(d.Uint32())
+		status := dahredi.Status(d.Uint32())
 		echo := d.String(1024)
 		nres := d.Uint32()
 		if status != want || echo != tag || nres != 0 || d.Err() != nil {
@@ -52,14 +52,14 @@ func TestTagConformance(t *testing.T) {
 	for _, minor := range []uint32{1, 2} {
 		for _, r := range noncharacters {
 			t.Run(fmt.Sprintf("%d/noncharacter-%04x", minor, r), func(t *testing.T) {
-				check(t, string(r), minor, false, nfsv4.OK)
-				check(t, "before"+string(r)+"after", minor, false, nfsv4.OK)
+				check(t, string(r), minor, false, dahredi.OK)
+				check(t, "before"+string(r)+"after", minor, false, dahredi.OK)
 			})
 		}
 		// Check valid code points at encoding and noncharacter boundaries.
 		for _, r := range []rune{0, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xfdcf, 0xfdf0, 0xfffd, 0x10000, 0x1f600, 0x10fffd} {
 			t.Run(fmt.Sprintf("%d/valid-%04x", minor, r), func(t *testing.T) {
-				check(t, string(r), minor, false, nfsv4.OK)
+				check(t, string(r), minor, false, dahredi.OK)
 			})
 		}
 		// Check every malformed encoding in pynfs get_invalid_utf8strings.
@@ -72,9 +72,9 @@ func TestTagConformance(t *testing.T) {
 			"\xe2\x82", "\xf4\x90\x80\x80",
 		} {
 			t.Run(fmt.Sprintf("%d/invalid-%x", minor, tag), func(t *testing.T) {
-				check(t, tag, minor, false, nfsv4.ErrInval)
-				check(t, tag, minor, true, nfsv4.ErrInval)
-				check(t, tag, 50, true, nfsv4.ErrMinorVersMismatch)
+				check(t, tag, minor, false, dahredi.ErrInval)
+				check(t, tag, minor, true, dahredi.ErrInval)
+				check(t, tag, 50, true, dahredi.ErrMinorVersMismatch)
 			})
 		}
 	}

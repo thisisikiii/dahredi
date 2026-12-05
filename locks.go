@@ -1,9 +1,9 @@
-// Copyright (c) 2026 fleetnfs authors
+// Copyright (c) 2026 Dahredi authors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
-import "github.com/thisisikiii/fleetnfs/internal/xdr"
+import "github.com/thisisikiii/dahredi/internal/xdr"
 
 // lockRange is a held byte range [start, end). end is ^0 for "to the end
 // of the file".

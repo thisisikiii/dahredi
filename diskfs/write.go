@@ -1,4 +1,4 @@
-// Copyright (c) 2026 fleetnfs authors
+// Copyright (c) 2026 Dahredi authors
 // SPDX-License-Identifier: BSD-3-Clause
 
 //go:build linux
@@ -6,12 +6,12 @@
 package diskfs
 
 import (
-	nfsv4 "github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 	"golang.org/x/sys/unix"
 )
 
-// Write implements nfsv4.WriteFS.
-func (f *FS) Write(r *nfsv4.Request, fh nfsv4.FileHandle, off uint64, p []byte, stable bool) (int, error) {
+// Write implements dahredi.WriteFS.
+func (f *FS) Write(r *dahredi.Request, fh dahredi.FileHandle, off uint64, p []byte, stable bool) (int, error) {
 	e, fd, _, err := f.openIO(r, fh, true)
 	if err != nil {
 		return 0, err
@@ -36,8 +36,8 @@ func (f *FS) Write(r *nfsv4.Request, fh nfsv4.FileHandle, off uint64, p []byte, 
 	return n, nil
 }
 
-// Commit implements nfsv4.WriteFS.
-func (f *FS) Commit(r *nfsv4.Request, fh nfsv4.FileHandle) error {
+// Commit implements dahredi.WriteFS.
+func (f *FS) Commit(r *dahredi.Request, fh dahredi.FileHandle) error {
 	e, err := f.get(fh)
 	if err != nil {
 		return err
@@ -50,15 +50,15 @@ func (f *FS) Commit(r *nfsv4.Request, fh nfsv4.FileHandle) error {
 	return unix.Fsync(fd)
 }
 
-// Create implements nfsv4.WriteFS.
-func (f *FS) Create(r *nfsv4.Request, dir nfsv4.FileHandle, name string, typ nfsv4.FileType, target string, dev nfsv4.Device, sa *nfsv4.SetAttrs) (fh nfsv4.FileHandle, a *nfsv4.Attrs, err error) {
+// Create implements dahredi.WriteFS.
+func (f *FS) Create(r *dahredi.Request, dir dahredi.FileHandle, name string, typ dahredi.FileType, target string, dev dahredi.Device, sa *dahredi.SetAttrs) (fh dahredi.FileHandle, a *dahredi.Attrs, err error) {
 	e, err := f.get(dir)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer f.put(e)
 	mode := uint32(0o644)
-	if typ == nfsv4.TypeDir {
+	if typ == dahredi.TypeDir {
 		mode = 0o755
 	}
 	if sa != nil && sa.Mode != nil {
@@ -68,26 +68,26 @@ func (f *FS) Create(r *nfsv4.Request, dir nfsv4.FileHandle, name string, typ nfs
 		dfd := e.pathFd
 		var err error
 		switch typ {
-		case nfsv4.TypeReg:
+		case dahredi.TypeReg:
 			var fd int
 			fd, err = unix.Openat(dfd, name, unix.O_CREAT|unix.O_EXCL|unix.O_WRONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, mode)
 			if err == nil {
 				unix.Close(fd)
 			}
-		case nfsv4.TypeDir:
+		case dahredi.TypeDir:
 			err = unix.Mkdirat(dfd, name, mode)
-		case nfsv4.TypeSymlink:
+		case dahredi.TypeSymlink:
 			err = unix.Symlinkat(target, dfd, name)
-		case nfsv4.TypeFIFO:
+		case dahredi.TypeFIFO:
 			err = unix.Mknodat(dfd, name, unix.S_IFIFO|mode, 0)
-		case nfsv4.TypeSocket:
+		case dahredi.TypeSocket:
 			err = unix.Mknodat(dfd, name, unix.S_IFSOCK|mode, 0)
-		case nfsv4.TypeBlock:
+		case dahredi.TypeBlock:
 			err = unix.Mknodat(dfd, name, unix.S_IFBLK|mode, int(unix.Mkdev(dev.Major, dev.Minor)))
-		case nfsv4.TypeChar:
+		case dahredi.TypeChar:
 			err = unix.Mknodat(dfd, name, unix.S_IFCHR|mode, int(unix.Mkdev(dev.Major, dev.Minor)))
 		default:
-			err = nfsv4.ErrBadType
+			err = dahredi.ErrBadType
 		}
 		if err != nil {
 			return err
@@ -115,7 +115,7 @@ func (f *FS) Create(r *nfsv4.Request, dir nfsv4.FileHandle, name string, typ nfs
 			if err := f.SetAttr(r, fh, &rest); err != nil {
 				return nil, nil, err
 			}
-			if a, err = f.GetAttr(r, fh, nfsv4.AttrMask{}); err != nil {
+			if a, err = f.GetAttr(r, fh, dahredi.AttrMask{}); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -132,8 +132,8 @@ func (f *FS) handleKey(dirfd int, name string) string {
 	return string(f.encode(h))
 }
 
-// Remove implements nfsv4.WriteFS.
-func (f *FS) Remove(r *nfsv4.Request, dir nfsv4.FileHandle, name string) error {
+// Remove implements dahredi.WriteFS.
+func (f *FS) Remove(r *dahredi.Request, dir dahredi.FileHandle, name string) error {
 	e, err := f.get(dir)
 	if err != nil {
 		return err
@@ -153,8 +153,8 @@ func (f *FS) Remove(r *nfsv4.Request, dir nfsv4.FileHandle, name string) error {
 	return err
 }
 
-// Rename implements nfsv4.WriteFS.
-func (f *FS) Rename(r *nfsv4.Request, oldDir nfsv4.FileHandle, oldName string, newDir nfsv4.FileHandle, newName string) error {
+// Rename implements dahredi.WriteFS.
+func (f *FS) Rename(r *dahredi.Request, oldDir dahredi.FileHandle, oldName string, newDir dahredi.FileHandle, newName string) error {
 	od, err := f.get(oldDir)
 	if err != nil {
 		return err
@@ -175,8 +175,8 @@ func (f *FS) Rename(r *nfsv4.Request, oldDir nfsv4.FileHandle, oldName string, n
 	return err
 }
 
-// Link implements nfsv4.WriteFS.
-func (f *FS) Link(r *nfsv4.Request, fh nfsv4.FileHandle, dir nfsv4.FileHandle, name string) error {
+// Link implements dahredi.WriteFS.
+func (f *FS) Link(r *dahredi.Request, fh dahredi.FileHandle, dir dahredi.FileHandle, name string) error {
 	src, err := f.get(fh)
 	if err != nil {
 		return err
@@ -194,8 +194,8 @@ func (f *FS) Link(r *nfsv4.Request, fh nfsv4.FileHandle, dir nfsv4.FileHandle, n
 	})
 }
 
-// SetAttr implements nfsv4.WriteFS.
-func (f *FS) SetAttr(r *nfsv4.Request, fh nfsv4.FileHandle, sa *nfsv4.SetAttrs) error {
+// SetAttr implements dahredi.WriteFS.
+func (f *FS) SetAttr(r *dahredi.Request, fh dahredi.FileHandle, sa *dahredi.SetAttrs) error {
 	e, err := f.get(fh)
 	if err != nil {
 		return err
@@ -210,7 +210,7 @@ func (f *FS) SetAttr(r *nfsv4.Request, fh nfsv4.FileHandle, sa *nfsv4.SetAttrs) 
 
 	if sa.Size != nil {
 		if uint32(st.Mode)&unix.S_IFMT != unix.S_IFREG {
-			return nfsv4.ErrInval
+			return dahredi.ErrInval
 		}
 		trunc := func() error { return unix.Truncate(p, int64(*sa.Size)) }
 		if c := f.cred(r); c.uid == st.Uid {
@@ -267,28 +267,28 @@ func (f *FS) SetAttr(r *nfsv4.Request, fh nfsv4.FileHandle, sa *nfsv4.SetAttrs) 
 // readOnly serves an FS without WriteFS.
 type readOnly struct{ f *FS }
 
-func (o readOnly) Root(r *nfsv4.Request) (nfsv4.FileHandle, error) { return o.f.Root(r) }
-func (o readOnly) GetAttr(r *nfsv4.Request, fh nfsv4.FileHandle, w nfsv4.AttrMask) (*nfsv4.Attrs, error) {
+func (o readOnly) Root(r *dahredi.Request) (dahredi.FileHandle, error) { return o.f.Root(r) }
+func (o readOnly) GetAttr(r *dahredi.Request, fh dahredi.FileHandle, w dahredi.AttrMask) (*dahredi.Attrs, error) {
 	return o.f.GetAttr(r, fh, w)
 }
-func (o readOnly) Lookup(r *nfsv4.Request, d nfsv4.FileHandle, n string) (nfsv4.FileHandle, *nfsv4.Attrs, error) {
+func (o readOnly) Lookup(r *dahredi.Request, d dahredi.FileHandle, n string) (dahredi.FileHandle, *dahredi.Attrs, error) {
 	return o.f.Lookup(r, d, n)
 }
-func (o readOnly) LookupParent(r *nfsv4.Request, d nfsv4.FileHandle) (nfsv4.FileHandle, error) {
+func (o readOnly) LookupParent(r *dahredi.Request, d dahredi.FileHandle) (dahredi.FileHandle, error) {
 	return o.f.LookupParent(r, d)
 }
-func (o readOnly) ReadDir(r *nfsv4.Request, d nfsv4.FileHandle, a nfsv4.ReadDirArgs, emit func(nfsv4.DirEntry) bool) (nfsv4.ReadDirResult, error) {
+func (o readOnly) ReadDir(r *dahredi.Request, d dahredi.FileHandle, a dahredi.ReadDirArgs, emit func(dahredi.DirEntry) bool) (dahredi.ReadDirResult, error) {
 	return o.f.ReadDir(r, d, a, emit)
 }
-func (o readOnly) Read(r *nfsv4.Request, fh nfsv4.FileHandle, off uint64, p []byte) (int, bool, error) {
+func (o readOnly) Read(r *dahredi.Request, fh dahredi.FileHandle, off uint64, p []byte) (int, bool, error) {
 	return o.f.Read(r, fh, off, p)
 }
-func (o readOnly) ReadLink(r *nfsv4.Request, fh nfsv4.FileHandle) (string, error) {
+func (o readOnly) ReadLink(r *dahredi.Request, fh dahredi.FileHandle) (string, error) {
 	return o.f.ReadLink(r, fh)
 }
-func (o readOnly) StatFS(r *nfsv4.Request, fh nfsv4.FileHandle) (*nfsv4.FSStat, error) {
+func (o readOnly) StatFS(r *dahredi.Request, fh dahredi.FileHandle) (*dahredi.FSStat, error) {
 	return o.f.StatFS(r, fh)
 }
-func (o readOnly) Access(r *nfsv4.Request, fh nfsv4.FileHandle, a *nfsv4.Attrs, req uint32) (uint32, error) {
+func (o readOnly) Access(r *dahredi.Request, fh dahredi.FileHandle, a *dahredi.Attrs, req uint32) (uint32, error) {
 	return o.f.Access(r, fh, a, req)
 }

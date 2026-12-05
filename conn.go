@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"bufio"
@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/oncrpc"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 const (
@@ -103,7 +103,7 @@ func (c *conn) serve() error {
 			if errors.Is(err, io.EOF) || c.ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return nil
 			}
-			c.srv.debugf("nfsv4: read from %v: %v", c.nc.RemoteAddr(), err)
+			c.srv.debugf("dahredi: read from %v: %v", c.nc.RemoteAddr(), err)
 			return err
 		}
 		*bp = msg
@@ -177,7 +177,7 @@ func (c *conn) handleCall(msg []byte) {
 			return
 		}
 		// Undecodable header; there's nothing useful to reply.
-		c.srv.debugf("nfsv4: bad RPC call from %v: %v", c.nc.RemoteAddr(), err)
+		c.srv.debugf("dahredi: bad RPC call from %v: %v", c.nc.RemoteAddr(), err)
 		return
 	}
 	if h.Prog != nfsProgram {
@@ -237,7 +237,7 @@ func parseCred(a oncrpc.OpaqueAuth) (Cred, bool) {
 
 // errConnClosed is returned by call when the connection closes before a
 // reply arrives.
-var errConnClosed = errors.New("nfsv4: connection closed")
+var errConnClosed = errors.New("dahredi: connection closed")
 
 // call sends an RPC call to the client over this connection (used as a
 // backchannel) and waits for the reply. It returns the reply's results
@@ -285,10 +285,10 @@ func (c *conn) call(ctx context.Context, prog, vers, proc uint32, cred oncrpc.Op
 			return nil, err
 		}
 		if h.Stat != oncrpc.MsgAccepted {
-			return nil, errors.New("nfsv4: callback denied by client")
+			return nil, errors.New("dahredi: callback denied by client")
 		}
 		if h.AcceptStat != oncrpc.Success {
-			return nil, errors.New("nfsv4: callback not accepted by client")
+			return nil, errors.New("dahredi: callback not accepted by client")
 		}
 		return res, nil
 	case <-ctx.Done():
@@ -304,7 +304,7 @@ func (c *conn) handleCallbackReply(xid uint32, msg []byte) {
 	delete(c.cbPending, xid)
 	c.cbMu.Unlock()
 	if !ok {
-		c.srv.debugf("nfsv4: unexpected RPC reply xid %#x from %v", xid, c.nc.RemoteAddr())
+		c.srv.debugf("dahredi: unexpected RPC reply xid %#x from %v", xid, c.nc.RemoteAddr())
 		return
 	}
 	ch <- append([]byte(nil), msg...)

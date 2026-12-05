@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"context"
@@ -10,16 +10,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 func TestKernelDelegations(t *testing.T) {
 	fs := newTestTree()
 	fs.WriteFile("/live/data.txt", []byte("version 1\n"), 0o644)
-	fs.DelegatePolicy = func(path string, a *nfsv4.Attrs) nfsv4.Delegation {
-		return nfsv4.Delegation{Grant: true}
+	fs.DelegatePolicy = func(path string, a *dahredi.Attrs) dahredi.Delegation {
+		return dahredi.Delegation{Grant: true}
 	}
-	srv := &nfsv4.Server{FS: fs.WithDelegator(), Logf: t.Logf}
+	srv := &dahredi.Server{FS: fs.WithDelegator(), Logf: t.Logf}
 	// actimeo=1 makes the client revalidate undelegated objects after a
 	// second, so we can tell delegations are working.
 	dir := mountServer(t, srv, "4.2", "actimeo=1")
@@ -56,7 +56,7 @@ func TestKernelDelegations(t *testing.T) {
 	dirDelegs := kernelDirDelegations()
 	if !dirDelegs {
 		t.Logf("kernel client doesn't support directory delegations; only checking file delegations")
-	} else if st.Ops[nfsv4.OpGetDirDelegation] == 0 {
+	} else if st.Ops[dahredi.OpGetDirDelegation] == 0 {
 		t.Errorf("client never asked for a directory delegation")
 	}
 
@@ -79,12 +79,12 @@ func TestKernelDelegations(t *testing.T) {
 		time.Sleep(1100 * time.Millisecond)
 	}
 	after := srv.Stats()
-	quietOps := []nfsv4.Op{nfsv4.OpGetAttr, nfsv4.OpLookup, nfsv4.OpAccess, nfsv4.OpReadDir, nfsv4.OpOpen, nfsv4.OpRead}
+	quietOps := []dahredi.Op{dahredi.OpGetAttr, dahredi.OpLookup, dahredi.OpAccess, dahredi.OpReadDir, dahredi.OpOpen, dahredi.OpRead}
 	if !dirDelegs {
 		// Without directory delegations, the client still
 		// revalidates directories and the names in them, but
 		// delegated files are opened and read locally.
-		quietOps = []nfsv4.Op{nfsv4.OpOpen, nfsv4.OpRead}
+		quietOps = []dahredi.Op{dahredi.OpOpen, dahredi.OpRead}
 	}
 	for _, op := range quietOps {
 		if d := after.Ops[op] - before.Ops[op]; d != 0 {
@@ -137,8 +137,8 @@ func TestKernelDelegations(t *testing.T) {
 	}
 }
 
-func diffOps(a, b nfsv4.Stats) map[nfsv4.Op]uint64 {
-	m := map[nfsv4.Op]uint64{}
+func diffOps(a, b dahredi.Stats) map[dahredi.Op]uint64 {
+	m := map[dahredi.Op]uint64{}
 	for op, n := range b.Ops {
 		if d := n - a.Ops[op]; d > 0 {
 			m[op] = d

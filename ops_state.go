@@ -1,13 +1,13 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"bytes"
 	"slices"
 
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 // ACE values for the permissions field of read delegations.
@@ -254,7 +254,7 @@ func (cp *compound) opOpen(d *xdr.Decoder, e *xdr.Encoder) Status {
 	cp.setFHEpoch(fh, attrs, epoch)
 	cp.curAttrsWant = openAttrsWant
 	cp.curSID = &sid
-	cp.s.debugf("nfsv4: client %#x opened %x (claim %d, owner %x): stateid %v", cl.id, fh, claimType, owner, sid)
+	cp.s.debugf("dahredi: client %#x opened %x (claim %d, owner %x): stateid %v", cl.id, fh, claimType, owner, sid)
 
 	encodeStateID(e, sid)
 	e.Bool(cinfoAtomic)
@@ -329,7 +329,7 @@ func (cp *compound) grantDelegLocked(fh FileHandle, isDir bool, policy Delegatio
 		d.timer = timeAfterFunc(policy.MaxAge, func() { m.startRecall(d) })
 	}
 	cp.grants = append(cp.grants, d)
-	cp.s.debugf("nfsv4: granted delegation on %x (dir=%v) to client %#x", fh, isDir, cl.id)
+	cp.s.debugf("dahredi: granted delegation on %x (dir=%v) to client %#x", fh, isDir, cl.id)
 	return d, 0
 }
 
@@ -669,7 +669,7 @@ func (cp *compound) opDelegReturn(d *xdr.Decoder, e *xdr.Encoder) Status {
 		// one from before a server restart, which can't be
 		// reclaimed) has nothing to undo, so it succeeds. The macOS
 		// client (as of macOS 26) wedges the file if it fails.
-		cp.s.debugf("nfsv4: client %#x returned unknown delegation %v for %x (%v); ignoring", cp.cl.id, sid, cp.curFH, status)
+		cp.s.debugf("dahredi: client %#x returned unknown delegation %v for %x (%v); ignoring", cp.cl.id, sid, cp.curFH, status)
 		return OK
 	default:
 		return status

@@ -1,4 +1,4 @@
-module github.com/thisisikiii/fleetnfs
+module github.com/thisisikiii/dahredi
 
 go 1.27.1
 

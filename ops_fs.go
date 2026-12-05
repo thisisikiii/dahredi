@@ -1,15 +1,15 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"bytes"
 	"slices"
 	"strings"
 
-	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/oncrpc"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 func (cp *compound) opPutRootFH(d *xdr.Decoder, e *xdr.Encoder) Status {
@@ -39,12 +39,12 @@ func (cp *compound) opPutFH(d *xdr.Decoder, e *xdr.Encoder) Status {
 		default:
 			// PUTFH cannot return other FS errors (RFC 8881, Section 15.2).
 			// The arguments are decoded above; a backend BADXDR is not valid here.
-			cp.s.logf("nfsv4: PUTFH: FS.GetAttr returned unsupported status %v: %v; returning NFS4ERR_SERVERFAULT", st, err)
+			cp.s.logf("dahredi: PUTFH: FS.GetAttr returned unsupported status %v: %v; returning NFS4ERR_SERVERFAULT", st, err)
 			return ErrServerFault
 		}
 	}
 	if a == nil {
-		cp.s.logf("nfsv4: FS.GetAttr returned nil attributes")
+		cp.s.logf("dahredi: FS.GetAttr returned nil attributes")
 		return ErrServerFault
 	}
 	cp.setFHEpoch(FileHandle(fh), a, epoch)
@@ -340,7 +340,7 @@ func (cp *compound) opReadDir(d *xdr.Decoder, e *xdr.Encoder) Status {
 			return false
 		}
 		if ent.Cookie < 3 {
-			cp.s.logf("nfsv4: FS.ReadDir returned reserved cookie %d for %q", ent.Cookie, ent.Name)
+			cp.s.logf("dahredi: FS.ReadDir returned reserved cookie %d for %q", ent.Cookie, ent.Name)
 			entryErr = ErrServerFault
 			return false
 		}
@@ -352,7 +352,7 @@ func (cp *compound) opReadDir(d *xdr.Decoder, e *xdr.Encoder) Status {
 		attrs := ent.Attrs
 		var st Status
 		if (needFS || wantFH) && ent.Handle == nil {
-			cp.s.logf("nfsv4: FS.ReadDir returned entry %q without a filehandle", ent.Name)
+			cp.s.logf("dahredi: FS.ReadDir returned entry %q without a filehandle", ent.Name)
 			st = ErrServerFault
 		} else if needFS && attrs == nil {
 			a, err := cp.s.FS.GetAttr(&cp.req, ent.Handle, want.AndNot(serverAttrs))
@@ -446,7 +446,7 @@ func (cp *compound) opRead(d *xdr.Decoder, e *xdr.Encoder) Status {
 		return cp.fsErr("Read", err)
 	}
 	if got < 0 || got > n {
-		cp.s.logf("nfsv4: FS.Read returned invalid count %d for buffer of %d", got, n)
+		cp.s.logf("dahredi: FS.Read returned invalid count %d for buffer of %d", got, n)
 		return ErrServerFault
 	}
 	e.Truncate(dataOff + got)
@@ -479,7 +479,7 @@ func (cp *compound) checkReadStateID(sid stateID) Status {
 	switch status {
 	case OK:
 	case ErrBadStateID, ErrOldStateID:
-		cp.s.debugf("nfsv4: client %#x used stateid %v for %x (%v); allowing the read", cp.cl.id, sid, cp.curFH, status)
+		cp.s.debugf("dahredi: client %#x used stateid %v for %x (%v); allowing the read", cp.cl.id, sid, cp.curFH, status)
 		return OK
 	default:
 		return status
@@ -496,7 +496,7 @@ func (cp *compound) checkReadStateID(sid stateID) Status {
 		fh = st.fh
 	}
 	if !bytes.Equal(fh, cp.curFH) {
-		cp.s.debugf("nfsv4: client %#x used stateid %v for %x, but it's for %x", cp.cl.id, sid, cp.curFH, fh)
+		cp.s.debugf("dahredi: client %#x used stateid %v for %x, but it's for %x", cp.cl.id, sid, cp.curFH, fh)
 		return ErrBadStateID
 	}
 	return OK

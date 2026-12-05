@@ -20,9 +20,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/memfs"
-	"github.com/thisisikiii/fleetnfs/osfs"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/memfs"
+	"github.com/thisisikiii/dahredi/osfs"
 )
 
 var (
@@ -35,7 +35,7 @@ var (
 
 func main() {
 	flag.Parse()
-	srv := &nfsv4.Server{LeaseTime: *lease}
+	srv := &dahredi.Server{LeaseTime: *lease}
 	if *verbose {
 		srv.Debugf = log.Printf
 	}
@@ -78,7 +78,7 @@ Mount with:
 		<-c
 		srv.Close()
 	}()
-	if err := srv.Serve(ln); err != nil && err != nfsv4.ErrServerClosed {
+	if err := srv.Serve(ln); err != nil && err != dahredi.ErrServerClosed {
 		log.Fatal(err)
 	}
 }
@@ -86,7 +86,7 @@ Mount with:
 func newDemo() *memfs.FS {
 	m := memfs.New()
 	m.WriteFile("README", []byte(strings.TrimSpace(`
-This is a demo filesystem served by github.com/thisisikiii/fleetnfs.
+This is a demo filesystem served by github.com/thisisikiii/dahredi.
 
 immutable/ never changes, so clients are given delegations to cache it
 forever. live/clock.txt changes every few seconds; clients holding a
@@ -98,7 +98,7 @@ delegation for it are sent a recall when it does.
 	m.Symlink("dir0/file.txt", "immutable/link")
 	m.SetImmutable("immutable")
 	m.WriteFile("live/clock.txt", []byte(time.Now().Format(time.RFC3339)+"\n"), 0o444)
-	m.SetCachePolicy("live", nfsv4.Delegation{Grant: true})
+	m.SetCachePolicy("live", dahredi.Delegation{Grant: true})
 	return m
 }
 

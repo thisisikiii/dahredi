@@ -1,23 +1,23 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"fmt"
 	"testing"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/internal/nfs4client"
-	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
-	"github.com/thisisikiii/fleetnfs/internal/testfs"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/internal/nfs4client"
+	"github.com/thisisikiii/dahredi/internal/oncrpc"
+	"github.com/thisisikiii/dahredi/internal/testfs"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 func limitsCreateSession(t *testing.T, c *nfs4client.Client, seq, flags, request, response, cached uint32) *nfs4client.Result {
 	t.Helper()
 	var b nfs4client.Compound
-	e := b.Op(nfsv4.OpCreateSession)
+	e := b.Op(dahredi.OpCreateSession)
 	e.Uint64(c.ClientID)
 	e.Uint32(seq)
 	e.Uint32(flags)
@@ -35,7 +35,7 @@ func limitsCreateSession(t *testing.T, c *nfs4client.Client, seq, flags, request
 
 func limitsClient(t *testing.T) (*nfs4client.Client, uint32) {
 	t.Helper()
-	c := newTestServer(t, &nfsv4.Server{
+	c := newTestServer(t, &dahredi.Server{
 		FS: testfs.New(),
 	})
 	seq, _, err := c.ExchangeID(t.Name(), 1)
@@ -49,14 +49,14 @@ func limitsSession(t *testing.T, request, response, cached uint32) *nfs4client.C
 	t.Helper()
 	c, seq := limitsClient(t)
 	r := limitsCreateSession(t, c, seq, 0, request, response, cached)
-	must(t, r, nfsv4.OpCreateSession)
+	must(t, r, dahredi.OpCreateSession)
 	copy(c.SessionID[:], r.D.FixedOpaque(16))
 	return c
 }
 
 func limitsSequence(c *nfs4client.Client, seq uint32, cache bool) *nfs4client.Compound {
 	var b nfs4client.Compound
-	e := b.Op(nfsv4.OpSequence)
+	e := b.Op(dahredi.OpSequence)
 	e.FixedOpaque(c.SessionID[:])
 	e.Uint32(seq)
 	e.Uint32(0)
@@ -70,10 +70,10 @@ func TestSessionLimitsCreateFlags(t *testing.T) {
 		t.Run(fmt.Sprint(bit), func(t *testing.T) {
 			c, seq := limitsClient(t)
 			r := limitsCreateSession(t, c, seq, 1<<bit, 4096, 4096, 4096)
-			expect(t, r, nfsv4.OpCreateSession, nfsv4.ErrInval)
+			expect(t, r, dahredi.OpCreateSession, dahredi.ErrInval)
 			// A rejected request must not consume the sequence ID.
 			r = limitsCreateSession(t, c, seq, 7, 4096, 4096, 4096)
-			must(t, r, nfsv4.OpCreateSession)
+			must(t, r, dahredi.OpCreateSession)
 			r.D.FixedOpaque(16)
 			r.D.Uint32()
 			if flags := r.D.Uint32(); flags&5 != 0 {
@@ -87,21 +87,21 @@ func TestSessionLimitsCreateMinimum(t *testing.T) {
 	for _, tc := range []struct {
 		name              string
 		request, response uint32
-		want              nfsv4.Status
+		want              dahredi.Status
 	}{
-		{"request-zero", 0, 4096, nfsv4.ErrTooSmall},
-		{"request-below-minimum", 87, 4096, nfsv4.ErrTooSmall},
-		{"response-zero", 4096, 0, nfsv4.ErrTooSmall},
-		{"response-below-minimum", 4096, 79, nfsv4.ErrTooSmall},
-		{"minimum", 88, 80, nfsv4.OK},
+		{"request-zero", 0, 4096, dahredi.ErrTooSmall},
+		{"request-below-minimum", 87, 4096, dahredi.ErrTooSmall},
+		{"response-zero", 4096, 0, dahredi.ErrTooSmall},
+		{"response-below-minimum", 4096, 79, dahredi.ErrTooSmall},
+		{"minimum", 88, 80, dahredi.OK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, seq := limitsClient(t)
 			r := limitsCreateSession(t, c, seq, 0, tc.request, tc.response, 0)
-			expect(t, r, nfsv4.OpCreateSession, tc.want)
-			if tc.want != nfsv4.OK {
+			expect(t, r, dahredi.OpCreateSession, tc.want)
+			if tc.want != dahredi.OK {
 				r = limitsCreateSession(t, c, seq, 0, 4096, 4096, 0)
-				must(t, r, nfsv4.OpCreateSession)
+				must(t, r, dahredi.OpCreateSession)
 			}
 		})
 	}
@@ -133,15 +133,15 @@ func TestSessionLimitsRequestRPCSize(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := nfsv4.OK
+			want := dahredi.OK
 			if delta != 0 {
-				want = nfsv4.ErrReqTooBig
+				want = dahredi.ErrReqTooBig
 			}
-			expect(t, r, nfsv4.OpSequence, want)
+			expect(t, r, dahredi.OpSequence, want)
 			if delta != 0 {
 				// An empty tag saves four bytes. Retry the same sequence ID.
 				res := limitsRawCompound(t, c, limitsSequence(c, 1, false), "")
-				if st := nfsv4.Status(xdr.NewDecoder(res).Uint32()); st != nfsv4.OK {
+				if st := dahredi.Status(xdr.NewDecoder(res).Uint32()); st != dahredi.OK {
 					t.Fatalf("smaller request with the same sequence ID: %v", st)
 				}
 			}
@@ -178,17 +178,17 @@ func TestSessionLimitsResponseRPCSize(t *testing.T) {
 				}
 				c := limitsSession(t, 4096, response, cacheLimit)
 				b := limitsSequence(c, 1, cached)
-				b.Op(nfsv4.OpPutRootFH)
+				b.Op(dahredi.OpPutRootFH)
 				res := limitsRawCompound(t, c, b, "test")
-				st := nfsv4.Status(xdr.NewDecoder(res).Uint32())
+				st := dahredi.Status(xdr.NewDecoder(res).Uint32())
 				if !cached && len(res)+24 > int(limit) {
 					t.Fatalf("RPC reply size %d exceeds limit %d", len(res)+24, limit)
 				}
-				want := nfsv4.OK
+				want := dahredi.OK
 				if limit == 91 {
-					want = nfsv4.ErrRepTooBig
+					want = dahredi.ErrRepTooBig
 					if cached {
-						want = nfsv4.ErrRepTooBigToCache
+						want = dahredi.ErrRepTooBigToCache
 					}
 				}
 				if st != want {
@@ -200,7 +200,7 @@ func TestSessionLimitsResponseRPCSize(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					must(t, r, nfsv4.OpSequence)
+					must(t, r, dahredi.OpSequence)
 				}
 			})
 		}
@@ -211,10 +211,10 @@ func TestSessionLimitsResponseErrorSpace(t *testing.T) {
 	c := limitsSession(t, 4096, 100, 4096)
 	b := limitsSequence(c, 1, false)
 	for range 3 {
-		b.Op(nfsv4.OpPutRootFH)
+		b.Op(dahredi.OpPutRootFH)
 	}
 	res := limitsRawCompound(t, c, b, "test")
-	if st := nfsv4.Status(xdr.NewDecoder(res).Uint32()); st != nfsv4.ErrRepTooBig {
+	if st := dahredi.Status(xdr.NewDecoder(res).Uint32()); st != dahredi.ErrRepTooBig {
 		t.Fatalf("status %v, want REP_TOO_BIG", st)
 	}
 	if len(res)+24 > 100 {

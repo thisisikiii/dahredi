@@ -9,7 +9,7 @@ import (
 	"hash/fnv"
 	"strings"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 // Filehandle formats. The first byte of every filehandle is its format.
@@ -28,10 +28,10 @@ const (
 	hashMarker   = 0x00
 	compHashLen  = 4
 	pathHashLen  = 8
-	maxHandleLen = nfsv4.MaxFileHandleSize
+	maxHandleLen = dahredi.MaxFileHandleSize
 )
 
-var rootHandle = nfsv4.FileHandle{fmtRoot}
+var rootHandle = dahredi.FileHandle{fmtRoot}
 
 func compHash(name string) uint32 {
 	h := fnv.New32a()
@@ -57,7 +57,7 @@ func splitPath(p string) []string {
 // encodePath returns the filehandle for the relative path p (with
 // components comps), or nil if p is too deep to encode, in which case a
 // table handle must be used.
-func encodePath(p string, comps []string) nfsv4.FileHandle {
+func encodePath(p string, comps []string) dahredi.FileHandle {
 	if len(comps) == 0 {
 		return rootHandle
 	}
@@ -67,7 +67,7 @@ func encodePath(p string, comps []string) nfsv4.FileHandle {
 		n += 1 + len(c)
 	}
 	if n <= maxHandleLen {
-		h := make(nfsv4.FileHandle, 0, n)
+		h := make(dahredi.FileHandle, 0, n)
 		h = append(h, fmtPath)
 		for _, c := range comps {
 			h = append(h, byte(len(c)))
@@ -91,7 +91,7 @@ func encodePath(p string, comps []string) nfsv4.FileHandle {
 	if used+(len(comps)-k)*(1+compHashLen) > budget {
 		return nil
 	}
-	h := make(nfsv4.FileHandle, 0, maxHandleLen)
+	h := make(dahredi.FileHandle, 0, maxHandleLen)
 	h = append(h, fmtPath)
 	for _, c := range comps[:k] {
 		h = append(h, byte(len(c)))
@@ -117,7 +117,7 @@ var errBadHandle = errors.New("bad handle")
 
 // decodePath decodes a fmtPath handle into its components and, if any
 // are hashed, the full path hash.
-func decodePath(h nfsv4.FileHandle) (comps []pathComp, fullHash uint64, err error) {
+func decodePath(h dahredi.FileHandle) (comps []pathComp, fullHash uint64, err error) {
 	if len(h) < 2 || h[0] != fmtPath {
 		return nil, 0, errBadHandle
 	}

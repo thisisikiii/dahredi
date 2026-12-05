@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"context"
@@ -75,7 +75,7 @@ type Server struct {
 	// ServerScope identifies the server for the purposes of client
 	// state (eir_server_scope). Servers sharing a scope (and a
 	// ServerOwner) are considered the same server by clients. If empty,
-	// "github.com/thisisikiii/fleetnfs" is used.
+	// "github.com/thisisikiii/dahredi" is used.
 	ServerScope string
 
 	// ServerOwner is the server owner major ID (so_major_id), used by
@@ -106,7 +106,7 @@ type Server struct {
 }
 
 // ErrServerClosed is returned by Serve after Close is called.
-var ErrServerClosed = errors.New("nfsv4: server closed")
+var ErrServerClosed = errors.New("dahredi: server closed")
 
 func (s *Server) init() {
 	s.initOnce.Do(func() {
@@ -123,7 +123,7 @@ func (s *Server) init() {
 			s.MaxIO = 1 << 20
 		}
 		if s.ServerScope == "" {
-			s.ServerScope = "github.com/thisisikiii/fleetnfs"
+			s.ServerScope = "github.com/thisisikiii/dahredi"
 		}
 		var rnd [8]byte
 		rand.Read(rnd[:])
@@ -133,7 +133,7 @@ func (s *Server) init() {
 		}
 		s.owner = s.ServerOwner
 		if s.owner == "" {
-			s.owner = "nfsv4-" + hexString(rnd[:])
+			s.owner = "dahredi-" + hexString(rnd[:])
 		}
 		s.bootTime = time.Now()
 		s.fsAttrs = fsAttrs{

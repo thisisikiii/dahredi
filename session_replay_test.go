@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"bytes"
@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/internal/nfs4client"
-	"github.com/thisisikiii/fleetnfs/internal/testfs"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/internal/nfs4client"
+	"github.com/thisisikiii/dahredi/internal/testfs"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 func replaySession(t *testing.T, request, response, cached uint32) *nfs4client.Client {
 	t.Helper()
-	c := newTestServer(t, &nfsv4.Server{
+	c := newTestServer(t, &dahredi.Server{
 		FS: testfs.New(),
 	})
 	seq, _, err := c.ExchangeID(t.Name(), 1)
@@ -26,7 +26,7 @@ func replaySession(t *testing.T, request, response, cached uint32) *nfs4client.C
 		t.Fatal(err)
 	}
 	var b nfs4client.Compound
-	e := b.Op(nfsv4.OpCreateSession)
+	e := b.Op(dahredi.OpCreateSession)
 	e.Uint64(c.ClientID)
 	e.Uint32(seq)
 	e.Uint32(0)
@@ -39,14 +39,14 @@ func replaySession(t *testing.T, request, response, cached uint32) *nfs4client.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpCreateSession)
+	must(t, r, dahredi.OpCreateSession)
 	copy(c.SessionID[:], r.D.FixedOpaque(16))
 	return c
 }
 
 func replayRequest(c *nfs4client.Client, seq uint32, cache bool) *nfs4client.Compound {
 	var b nfs4client.Compound
-	e := b.Op(nfsv4.OpSequence)
+	e := b.Op(dahredi.OpSequence)
 	e.FixedOpaque(c.SessionID[:])
 	e.Uint32(seq)
 	e.Uint32(0)
@@ -71,13 +71,13 @@ func replayRawCompound(t *testing.T, c *nfs4client.Client, b *nfs4client.Compoun
 }
 
 type replayFS struct {
-	nfsv4.FS
+	dahredi.FS
 	roots   atomic.Int32
 	entered chan struct{}
 	release chan struct{}
 }
 
-func (fs *replayFS) Root(r *nfsv4.Request) (nfsv4.FileHandle, error) {
+func (fs *replayFS) Root(r *dahredi.Request) (dahredi.FileHandle, error) {
 	fs.roots.Add(1)
 	if fs.entered != nil {
 		fs.entered <- struct{}{}
@@ -86,10 +86,10 @@ func (fs *replayFS) Root(r *nfsv4.Request) (nfsv4.FileHandle, error) {
 	return fs.FS.Root(r)
 }
 
-func replayDecode(t *testing.T, reply []byte, tag string, status nfsv4.Status, count int) *xdr.Decoder {
+func replayDecode(t *testing.T, reply []byte, tag string, status dahredi.Status, count int) *xdr.Decoder {
 	t.Helper()
 	d := xdr.NewDecoder(reply)
-	if got := nfsv4.Status(d.Uint32()); got != status {
+	if got := dahredi.Status(d.Uint32()); got != status {
 		t.Fatalf("compound status = %v; want %v", got, status)
 	}
 	if got := d.String(1024); got != tag {
@@ -101,9 +101,9 @@ func replayDecode(t *testing.T, reply []byte, tag string, status nfsv4.Status, c
 	return d
 }
 
-func replayOp(t *testing.T, d *xdr.Decoder, op nfsv4.Op, status nfsv4.Status) {
+func replayOp(t *testing.T, d *xdr.Decoder, op dahredi.Op, status dahredi.Status) {
 	t.Helper()
-	gotOp, gotStatus := nfsv4.Op(d.Uint32()), nfsv4.Status(d.Uint32())
+	gotOp, gotStatus := dahredi.Op(d.Uint32()), dahredi.Status(d.Uint32())
 	if gotOp != op || gotStatus != status || d.Err() != nil {
 		t.Fatalf("result = %v/%v (%v); want %v/%v", gotOp, gotStatus, d.Err(), op, status)
 	}
@@ -111,7 +111,7 @@ func replayOp(t *testing.T, d *xdr.Decoder, op nfsv4.Op, status nfsv4.Status) {
 
 func replaySequence(t *testing.T, d *xdr.Decoder, c *nfs4client.Client, seq uint32) []byte {
 	t.Helper()
-	replayOp(t, d, nfsv4.OpSequence, nfsv4.OK)
+	replayOp(t, d, dahredi.OpSequence, dahredi.OK)
 	body := append([]byte(nil), d.FixedOpaque(36)...)
 	s := xdr.NewDecoder(body)
 	if !bytes.Equal(s.FixedOpaque(16), c.SessionID[:]) || s.Uint32() != seq || s.Uint32() != 0 {
@@ -138,15 +138,15 @@ func TestSessionReplayMultiOp(t *testing.T) {
 			fs := &replayFS{
 				FS: testfs.New(),
 			}
-			c := newSessionClient(t, &nfsv4.Server{
+			c := newSessionClient(t, &dahredi.Server{
 				FS: fs,
 			}, false)
 			b := rawSeq(c, 1, 0, cache)
 			original := replayRawCompound(t, c, b, "original-tag")
-			d := replayDecode(t, original, "original-tag", nfsv4.OK, 3)
+			d := replayDecode(t, original, "original-tag", dahredi.OK, 3)
 			seqBody := replaySequence(t, d, c, 1)
-			replayOp(t, d, nfsv4.OpPutRootFH, nfsv4.OK)
-			replayOp(t, d, nfsv4.OpGetFH, nfsv4.OK)
+			replayOp(t, d, dahredi.OpPutRootFH, dahredi.OK)
+			replayOp(t, d, dahredi.OpGetFH, dahredi.OK)
 			d.Opaque(128)
 			replayEnd(t, d)
 			for range 2 {
@@ -156,11 +156,11 @@ func TestSessionReplayMultiOp(t *testing.T) {
 						t.Fatal("cached replay changed")
 					}
 				} else {
-					d := replayDecode(t, reply, "original-tag", nfsv4.ErrRetryUncachedRep, 2)
+					d := replayDecode(t, reply, "original-tag", dahredi.ErrRetryUncachedRep, 2)
 					if !bytes.Equal(replaySequence(t, d, c, 1), seqBody) {
 						t.Fatal("uncached replay changed SEQUENCE metadata")
 					}
-					replayOp(t, d, nfsv4.OpPutRootFH, nfsv4.ErrRetryUncachedRep)
+					replayOp(t, d, dahredi.OpPutRootFH, dahredi.ErrRetryUncachedRep)
 					replayEnd(t, d)
 				}
 			}
@@ -168,7 +168,7 @@ func TestSessionReplayMultiOp(t *testing.T) {
 				t.Fatalf("replay repeated FS calls: %d", fs.roots.Load())
 			}
 			next := rawSeq(c, 2, 0, !cache)
-			d = replayDecode(t, replayRawCompound(t, c, next, "next"), "next", nfsv4.OK, 3)
+			d = replayDecode(t, replayRawCompound(t, c, next, "next"), "next", dahredi.OK, 3)
 			replaySequence(t, d, c, 2)
 			if fs.roots.Load() != 2 {
 				t.Fatal("next sequence did not execute")
@@ -177,7 +177,7 @@ func TestSessionReplayMultiOp(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			expect(t, r, nfsv4.OpSequence, nfsv4.ErrSeqMisordered)
+			expect(t, r, dahredi.OpSequence, dahredi.ErrSeqMisordered)
 		})
 	}
 }
@@ -188,13 +188,13 @@ func TestSessionReplaySmallCacheTransition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != nfsv4.ErrRepTooBigToCache || r.NumRes != 1 {
+	if r.Status != dahredi.ErrRepTooBigToCache || r.NumRes != 1 {
 		t.Fatalf("small cache result = %v/%d", r.Status, r.NumRes)
 	}
-	expect(t, r, nfsv4.OpSequence, nfsv4.ErrRepTooBigToCache)
+	expect(t, r, dahredi.OpSequence, dahredi.ErrRepTooBigToCache)
 	b := replayRequest(c, 1, false)
 	original := replayRawCompound(t, c, b, "singleton")
-	d := replayDecode(t, original, "singleton", nfsv4.OK, 1)
+	d := replayDecode(t, original, "singleton", dahredi.OK, 1)
 	replaySequence(t, d, c, 1)
 	replayEnd(t, d)
 	for _, cache := range []bool{false, true} {
@@ -207,7 +207,7 @@ func TestSessionReplaySmallCacheTransition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, r, nfsv4.OpSequence)
+	must(t, r, dahredi.OpSequence)
 }
 
 func TestSessionReplayInFlight(t *testing.T) {
@@ -219,7 +219,7 @@ func TestSessionReplayInFlight(t *testing.T) {
 				release: make(chan struct{}),
 			}
 			defer close(fs.release)
-			c := newSessionClient(t, &nfsv4.Server{
+			c := newSessionClient(t, &dahredi.Server{
 				FS: fs,
 			}, false)
 			b := rawSeq(c, 1, 0, cache)
@@ -245,15 +245,15 @@ func TestSessionReplayInFlight(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if r.Status != nfsv4.ErrDelay || r.NumRes != 1 {
+				if r.Status != dahredi.ErrDelay || r.NumRes != 1 {
 					t.Fatalf("in-flight result = %v/%d", r.Status, r.NumRes)
 				}
-				expect(t, r, nfsv4.OpSequence, nfsv4.ErrDelay)
+				expect(t, r, dahredi.OpSequence, dahredi.ErrDelay)
 			}
 			fs.release <- struct{}{}
 			select {
 			case got := <-done:
-				if got.err != nil || got.r.Status != nfsv4.OK || got.r.NumRes != 3 {
+				if got.err != nil || got.r.Status != dahredi.OK || got.r.NumRes != 3 {
 					t.Fatalf("original result = %+v", got)
 				}
 			case <-time.After(5 * time.Second):
@@ -263,21 +263,21 @@ func TestSessionReplayInFlight(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			must(t, r, nfsv4.OpSequence)
+			must(t, r, dahredi.OpSequence)
 			r.D.FixedOpaque(36)
-			want, count := nfsv4.OK, 3
+			want, count := dahredi.OK, 3
 			if !cache {
-				want, count = nfsv4.ErrRetryUncachedRep, 2
+				want, count = dahredi.ErrRetryUncachedRep, 2
 			}
 			if r.Status != want || r.NumRes != count || fs.roots.Load() != 1 {
 				t.Fatalf("replay = %v/%d; FS calls=%d", r.Status, r.NumRes, fs.roots.Load())
 			}
-			expect(t, r, nfsv4.OpPutRootFH, want)
+			expect(t, r, dahredi.OpPutRootFH, want)
 			r, err = c.Do(replayRequest(c, 2, false))
 			if err != nil {
 				t.Fatal(err)
 			}
-			must(t, r, nfsv4.OpSequence)
+			must(t, r, dahredi.OpSequence)
 		})
 	}
 }
@@ -287,26 +287,26 @@ func TestSessionReplayResponseBoundary(t *testing.T) {
 		t.Run(fmt.Sprintf("cache-%v", cache), func(t *testing.T) {
 			c := replaySession(t, 4096, 92, 92)
 			b := replayRequest(c, 1, cache)
-			b.Op(nfsv4.OpPutRootFH)
+			b.Op(dahredi.OpPutRootFH)
 			original := replayRawCompound(t, c, b, "test")
-			d := replayDecode(t, original, "test", nfsv4.OK, 2)
+			d := replayDecode(t, original, "test", dahredi.OK, 2)
 			seqBody := replaySequence(t, d, c, 1)
-			replayOp(t, d, nfsv4.OpPutRootFH, nfsv4.OK)
+			replayOp(t, d, dahredi.OpPutRootFH, dahredi.OK)
 			replayEnd(t, d)
 			if len(original)+24 != 92 {
 				t.Fatalf("original RPC size = %d; want 92", len(original)+24)
 			}
 			// The retry tag does not fit, but the stored reply does.
 			reply := replayRawCompound(t, c, b, "larger-retry-tag")
-			status := nfsv4.OK
+			status := dahredi.OK
 			if !cache {
-				status = nfsv4.ErrRetryUncachedRep
+				status = dahredi.ErrRetryUncachedRep
 			}
 			d = replayDecode(t, reply, "test", status, 2)
 			if !bytes.Equal(replaySequence(t, d, c, 1), seqBody) {
 				t.Fatal("boundary replay changed SEQUENCE metadata")
 			}
-			replayOp(t, d, nfsv4.OpPutRootFH, status)
+			replayOp(t, d, dahredi.OpPutRootFH, status)
 			replayEnd(t, d)
 			if len(reply)+24 != 92 {
 				t.Fatalf("replay RPC size = %d; want 92", len(reply)+24)
@@ -318,13 +318,13 @@ func TestSessionReplayResponseBoundary(t *testing.T) {
 func TestSessionReplayIllegalSecondOp(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		op, result nfsv4.Op
-		status     nfsv4.Status
+		op, result dahredi.Op
+		status     dahredi.Status
 	}{
-		{"unknown", nfsv4.Op(9999), nfsv4.OpIllegal, nfsv4.ErrOpIllegal},
-		{"minor-version", nfsv4.OpAllocate, nfsv4.OpIllegal, nfsv4.ErrOpIllegal},
-		{"v4.0-only", nfsv4.OpRenew, nfsv4.OpRenew, nfsv4.ErrNotSupp},
-		{"sequence-position", nfsv4.OpSequence, nfsv4.OpSequence, nfsv4.ErrSequencePos},
+		{"unknown", dahredi.Op(9999), dahredi.OpIllegal, dahredi.ErrOpIllegal},
+		{"minor-version", dahredi.OpAllocate, dahredi.OpIllegal, dahredi.ErrOpIllegal},
+		{"v4.0-only", dahredi.OpRenew, dahredi.OpRenew, dahredi.ErrNotSupp},
+		{"sequence-position", dahredi.OpSequence, dahredi.OpSequence, dahredi.ErrSequencePos},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := replaySession(t, 4096, 4096, 0)
@@ -346,12 +346,12 @@ func TestSessionReplayMetadataAfterCallbackLoss(t *testing.T) {
 			fs := &replayFS{
 				FS: testfs.New(),
 			}
-			c := newSessionClient(t, &nfsv4.Server{
+			c := newSessionClient(t, &dahredi.Server{
 				FS: fs,
 			}, true)
 			b := rawSeq(c, 1, 0, cache)
 			original := replayRawCompound(t, c, b, "metadata")
-			d := replayDecode(t, original, "metadata", nfsv4.OK, 3)
+			d := replayDecode(t, original, "metadata", dahredi.OK, 3)
 			seqBody := replaySequence(t, d, c, 1)
 			if flags := xdr.NewDecoder(seqBody[32:]).Uint32(); flags != 0 {
 				t.Fatalf("initial SEQUENCE flags = %#x; want 0", flags)
@@ -363,7 +363,7 @@ func TestSessionReplayMetadataAfterCallbackLoss(t *testing.T) {
 			var current []byte
 			for seq := uint32(1); ; seq++ {
 				var probe nfs4client.Compound
-				e := probe.Op(nfsv4.OpSequence)
+				e := probe.Op(dahredi.OpSequence)
 				e.FixedOpaque(c.SessionID[:])
 				e.Uint32(seq)
 				e.Uint32(1)
@@ -373,7 +373,7 @@ func TestSessionReplayMetadataAfterCallbackLoss(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				must(t, r, nfsv4.OpSequence)
+				must(t, r, dahredi.OpSequence)
 				current = append([]byte(nil), r.D.FixedOpaque(36)...)
 				if flags := xdr.NewDecoder(current[32:]).Uint32(); flags&0x201 == 0x201 {
 					break
@@ -384,21 +384,21 @@ func TestSessionReplayMetadataAfterCallbackLoss(t *testing.T) {
 				time.Sleep(time.Millisecond)
 			}
 			reply := replayRawCompound(t, reconnected, b, "retry")
-			status, count := nfsv4.OK, 3
+			status, count := dahredi.OK, 3
 			if !cache {
-				status, count = nfsv4.ErrRetryUncachedRep, 2
+				status, count = dahredi.ErrRetryUncachedRep, 2
 			}
 			d = replayDecode(t, reply, "metadata", status, count)
 			if !bytes.Equal(replaySequence(t, d, c, 1), seqBody) {
 				t.Fatal("replay recomputed the original SEQUENCE metadata")
 			}
-			replayOp(t, d, nfsv4.OpPutRootFH, status)
+			replayOp(t, d, dahredi.OpPutRootFH, status)
 			if fs.roots.Load() != 1 {
 				t.Fatal("metadata replay repeated FS calls")
 			}
 			// A new sequence reports current flags, not the cached flags.
 			next := replayRequest(reconnected, 2, false)
-			d = replayDecode(t, replayRawCompound(t, reconnected, next, "next"), "next", nfsv4.OK, 1)
+			d = replayDecode(t, replayRawCompound(t, reconnected, next, "next"), "next", dahredi.OK, 1)
 			if flags := xdr.NewDecoder(replaySequence(t, d, c, 2)[32:]).Uint32(); flags&0x201 != 0x201 {
 				t.Fatalf("new sequence lost current status flags: %#x", flags)
 			}
@@ -416,7 +416,7 @@ func TestSessionReplaySingleton(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		must(t, r, nfsv4.OpSequence)
+		must(t, r, dahredi.OpSequence)
 		body := r.D.FixedOpaque(36)
 		if i == 1 && !bytes.Equal(body, previous) {
 			t.Fatal("singleton replay changed")

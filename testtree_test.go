@@ -1,12 +1,12 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"fmt"
 
-	"github.com/thisisikiii/fleetnfs/internal/testfs"
+	"github.com/thisisikiii/dahredi/internal/testfs"
 )
 
 func newTestTree() *testfs.FS {

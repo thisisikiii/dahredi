@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/memfs"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/memfs"
 )
 
 func main() {
@@ -48,10 +48,10 @@ func main() {
 		}
 	}
 	m.SetImmutable("immutable")
-	m.SetCachePolicy("delegated", nfsv4.Delegation{
+	m.SetCachePolicy("delegated", dahredi.Delegation{
 		Grant: true,
 	})
-	srv := &nfsv4.Server{
+	srv := &dahredi.Server{
 		FS:        m,
 		LeaseTime: 10 * time.Second,
 		Debugf:    log.Printf,
@@ -108,7 +108,7 @@ func main() {
 		srv.Close()
 	}()
 	log.Printf("ready on %s", ln.Addr())
-	if err := srv.Serve(ln); err != nil && err != nfsv4.ErrServerClosed {
+	if err := srv.Serve(ln); err != nil && err != dahredi.ErrServerClosed {
 		log.Fatal(err)
 	}
 }

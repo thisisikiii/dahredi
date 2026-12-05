@@ -3,7 +3,7 @@
 
 //go:build linux || darwin
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"flag"
@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 var mountTest = flag.Bool("mount", os.Getenv("NFSV4_MOUNT_TEST") != "", "run tests that mount the server with the kernel NFS client (requires root or passwordless sudo)")
@@ -24,7 +24,7 @@ var mountTest = flag.Bool("mount", os.Getenv("NFSV4_MOUNT_TEST") != "", "run tes
 // client using NFSv4 minor version vers ("4.1" or "4.2") and the given
 // extra mount options. It returns the mount point. The mount is removed
 // when the test ends.
-func mountServer(t *testing.T, srv *nfsv4.Server, vers, opts string) string {
+func mountServer(t *testing.T, srv *dahredi.Server, vers, opts string) string {
 	t.Helper()
 	skipUnlessMountTest(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -120,7 +120,7 @@ func TestKernelMountBasics(t *testing.T) {
 	for _, vers := range supportedVersions() {
 		t.Run(vers, func(t *testing.T) {
 			fs := newTestTree()
-			srv := &nfsv4.Server{FS: fs, Logf: t.Logf}
+			srv := &dahredi.Server{FS: fs, Logf: t.Logf}
 			dir := mountServer(t, srv, vers, "")
 
 			got, err := os.ReadFile(dir + "/hello.txt")

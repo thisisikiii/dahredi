@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Package nodefs adapts a tree of nodes to an nfsv4.FS, managing NFSv4
+// Package nodefs adapts a tree of nodes to an dahredi.FS, managing NFSv4
 // filehandles so that implementations don't have to think about them.
 //
 // Implementations provide a root Dir. Directories look up and list
@@ -38,7 +38,7 @@ import (
 	"path"
 	"sync"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 // Node is a filesystem object. Every Node must also implement Dir, File,
@@ -50,7 +50,7 @@ type Node interface {
 	// is usually best: a node's FileID must stay the same across server
 	// restarts, like its filehandle, or clients treat it as a different
 	// object (returning ESTALE).
-	Attr(r *nfsv4.Request) (*nfsv4.Attrs, error)
+	Attr(r *dahredi.Request) (*dahredi.Attrs, error)
 }
 
 // Dir is a directory node.
@@ -58,15 +58,15 @@ type Dir interface {
 	Node
 
 	// Lookup returns the child named name, or an error wrapping
-	// fs.ErrNotExist (or nfsv4.ErrNoEnt) if there's no such child.
-	Lookup(r *nfsv4.Request, name string) (Node, error)
+	// fs.ErrNotExist (or dahredi.ErrNoEnt) if there's no such child.
+	Lookup(r *dahredi.Request, name string) (Node, error)
 
 	// ReadDir returns the directory's entries, not including "." or
 	// "..". The order must be stable while the directory is unchanged,
 	// since clients resume listings by position. Clients may list a
 	// large directory in several requests, each calling ReadDir, so
 	// implementations of large directories should cache their entries.
-	ReadDir(r *nfsv4.Request) ([]DirEntry, error)
+	ReadDir(r *dahredi.Request) ([]DirEntry, error)
 }
 
 // DirEntry is a directory entry.
@@ -85,7 +85,7 @@ type File interface {
 	// ReadAt reads len(p) bytes at offset off, like io.ReaderAt. At the
 	// end of the file, it returns io.EOF, which may accompany the last
 	// bytes.
-	ReadAt(r *nfsv4.Request, p []byte, off int64) (int, error)
+	ReadAt(r *dahredi.Request, p []byte, off int64) (int, error)
 }
 
 // Symlink is a symbolic link node.
@@ -93,14 +93,14 @@ type Symlink interface {
 	Node
 
 	// Readlink returns the link's target.
-	Readlink(r *nfsv4.Request) (string, error)
+	Readlink(r *dahredi.Request) (string, error)
 }
 
 // CacheController is an optional interface for nodes to control client
-// caching of themselves; see nfsv4.Delegation. Nodes that don't implement
+// caching of themselves; see dahredi.Delegation. Nodes that don't implement
 // it get Options.DefaultCache.
 type CacheController interface {
-	CachePolicy(r *nfsv4.Request) nfsv4.Delegation
+	CachePolicy(r *dahredi.Request) dahredi.Delegation
 }
 
 // Options are options for New.
@@ -111,13 +111,13 @@ type Options struct {
 
 	// DefaultCache is the cache policy for nodes that don't implement
 	// CacheController.
-	DefaultCache nfsv4.Delegation
+	DefaultCache dahredi.Delegation
 
 	// StatFS, if non-nil, reports filesystem space and file counts.
-	StatFS func(r *nfsv4.Request) (*nfsv4.FSStat, error)
+	StatFS func(r *dahredi.Request) (*dahredi.FSStat, error)
 }
 
-// FS is an nfsv4.FS (and nfsv4.Delegator and nfsv4.StatFSer) serving a tree
+// FS is an dahredi.FS (and dahredi.Delegator and dahredi.StatFSer) serving a tree
 // of nodes. Create one with New.
 type FS struct {
 	root Dir
@@ -160,15 +160,15 @@ func New(root Dir, opts *Options) *FS {
 }
 
 var (
-	_ nfsv4.FS        = (*FS)(nil)
-	_ nfsv4.Delegator = (*FS)(nil)
-	_ nfsv4.StatFSer  = (*FS)(nil)
+	_ dahredi.FS        = (*FS)(nil)
+	_ dahredi.Delegator = (*FS)(nil)
+	_ dahredi.StatFSer  = (*FS)(nil)
 )
 
 // Handle returns the filehandle for the node at path p (slash-separated,
 // relative to the root; "" or "/" is the root), as sent to clients.
-// It's what to pass to nfsv4.Server.Recall.
-func (fs *FS) Handle(p string) nfsv4.FileHandle {
+// It's what to pass to dahredi.Server.Recall.
+func (fs *FS) Handle(p string) dahredi.FileHandle {
 	return fs.handleFor(cleanPath(p))
 }
 
@@ -181,7 +181,7 @@ func cleanPath(p string) string {
 }
 
 // handleFor returns the filehandle for the clean relative path p.
-func (fs *FS) handleFor(p string) nfsv4.FileHandle {
+func (fs *FS) handleFor(p string) dahredi.FileHandle {
 	comps := splitPath(p)
 	h := encodePath(p, comps)
 	if h == nil {
@@ -197,7 +197,7 @@ func (fs *FS) handleFor(p string) nfsv4.FileHandle {
 
 // isHashed reports whether the fmtPath handle h for comps has hashed
 // components.
-func isHashed(h nfsv4.FileHandle, comps []string) bool {
+func isHashed(h dahredi.FileHandle, comps []string) bool {
 	n := 1
 	for _, c := range comps {
 		n += 1 + len(c)
@@ -205,7 +205,7 @@ func isHashed(h nfsv4.FileHandle, comps []string) bool {
 	return len(h) != n
 }
 
-func (fs *FS) tableHandle(p string) nfsv4.FileHandle {
+func (fs *FS) tableHandle(p string) dahredi.FileHandle {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	// Reuse an existing ID for p, if any, so handles stay stable for
@@ -230,8 +230,8 @@ func (fs *FS) tableIDLocked(p string) (uint64, bool) {
 	return 0, false
 }
 
-func (fs *FS) encodeTable(id uint64) nfsv4.FileHandle {
-	h := make(nfsv4.FileHandle, 0, 17)
+func (fs *FS) encodeTable(id uint64) dahredi.FileHandle {
+	h := make(dahredi.FileHandle, 0, 17)
 	h = append(h, fmtTable)
 	h = append(h, fs.instance[:]...)
 	return binary.BigEndian.AppendUint64(h, id)
@@ -305,12 +305,12 @@ func (fs *FS) Forget(p string) {
 // Recall recalls client delegations for the objects at paths with
 // srv.Recall, before they're changed. The returned release function
 // forgets the cached nodes for paths (see Forget) and allows delegations
-// again; call it after making the changes. See nfsv4.Server.Recall.
+// again; call it after making the changes. See dahredi.Server.Recall.
 //
 // When adding or removing directory entries, include the directory's
 // path.
-func (fs *FS) Recall(ctx context.Context, srv *nfsv4.Server, paths ...string) (release func(), err error) {
-	fhs := make([]nfsv4.FileHandle, len(paths))
+func (fs *FS) Recall(ctx context.Context, srv *dahredi.Server, paths ...string) (release func(), err error) {
+	fhs := make([]dahredi.FileHandle, len(paths))
 	for i, p := range paths {
 		fhs[i] = fs.Handle(p)
 	}
@@ -327,36 +327,36 @@ func (fs *FS) Recall(ctx context.Context, srv *nfsv4.Server, paths ...string) (r
 }
 
 // resolve returns the path and node for filehandle h.
-func (fs *FS) resolve(r *nfsv4.Request, h nfsv4.FileHandle) (string, Node, error) {
+func (fs *FS) resolve(r *dahredi.Request, h dahredi.FileHandle) (string, Node, error) {
 	if len(h) == 0 {
-		return "", nil, nfsv4.ErrBadHandle
+		return "", nil, dahredi.ErrBadHandle
 	}
 	switch h[0] {
 	case fmtRoot:
 		if len(h) != 1 {
-			return "", nil, nfsv4.ErrBadHandle
+			return "", nil, dahredi.ErrBadHandle
 		}
 		return "", fs.root, nil
 	case fmtTable:
 		// Table handles are volatile: they're only valid in the
 		// process that created them.
 		if len(h) != 17 {
-			return "", nil, nfsv4.ErrBadHandle
+			return "", nil, dahredi.ErrBadHandle
 		}
 		if [8]byte(h[1:9]) != fs.instance {
-			return "", nil, nfsv4.ErrStale
+			return "", nil, dahredi.ErrStale
 		}
 		fs.mu.Lock()
 		p, ok := fs.table[binary.BigEndian.Uint64(h[9:])]
 		fs.mu.Unlock()
 		if !ok {
-			return "", nil, nfsv4.ErrStale
+			return "", nil, dahredi.ErrStale
 		}
 		n, err := fs.walk(r, p)
 		return p, n, err
 	case fmtPath:
 	default:
-		return "", nil, nfsv4.ErrBadHandle
+		return "", nil, dahredi.ErrBadHandle
 	}
 
 	// Handles with hashed components are remembered for a while, to
@@ -370,7 +370,7 @@ func (fs *FS) resolve(r *nfsv4.Request, h nfsv4.FileHandle) (string, Node, error
 	}
 	comps, fullHash, err := decodePath(h)
 	if err != nil {
-		return "", nil, nfsv4.ErrBadHandle
+		return "", nil, dahredi.ErrBadHandle
 	}
 	hashed := false
 	names := make([]string, 0, len(comps))
@@ -386,7 +386,7 @@ func (fs *FS) resolve(r *nfsv4.Request, h nfsv4.FileHandle) (string, Node, error
 		if !bytes.Equal(encodePath(p, names), h) {
 			// Not the canonical encoding of p (for instance, a
 			// short path with a full-path hash appended).
-			return "", nil, nfsv4.ErrBadHandle
+			return "", nil, dahredi.ErrBadHandle
 		}
 		n, err := fs.walk(r, p)
 		return p, n, err
@@ -396,7 +396,7 @@ func (fs *FS) resolve(r *nfsv4.Request, h nfsv4.FileHandle) (string, Node, error
 		return "", nil, err
 	}
 	if !bytes.Equal(encodePath(p, splitPath(p)), h) {
-		return "", nil, nfsv4.ErrBadHandle
+		return "", nil, dahredi.ErrBadHandle
 	}
 	fs.mu.Lock()
 	fs.addAliasLocked(string(h), p)
@@ -417,14 +417,14 @@ func joinPath(names []string) string {
 
 // walk returns the node at path p, looking up components from the
 // deepest cached ancestor.
-func (fs *FS) walk(r *nfsv4.Request, p string) (Node, error) {
+func (fs *FS) walk(r *dahredi.Request, p string) (Node, error) {
 	if n, ok := fs.cacheGet(p); ok {
 		return n, nil
 	}
 	parent, name := path.Split(p)
 	parent = trimSlash(parent)
 	if !validName(name) {
-		return nil, nfsv4.ErrBadHandle
+		return nil, dahredi.ErrBadHandle
 	}
 	pn, err := fs.walk(r, parent)
 	if err != nil {
@@ -432,17 +432,17 @@ func (fs *FS) walk(r *nfsv4.Request, p string) (Node, error) {
 	}
 	d, ok := pn.(Dir)
 	if !ok {
-		return nil, nfsv4.ErrStale
+		return nil, dahredi.ErrStale
 	}
 	n, err := d.Lookup(r, name)
 	if err != nil {
 		if isNotExist(err) {
-			return nil, nfsv4.ErrStale
+			return nil, dahredi.ErrStale
 		}
 		return nil, err
 	}
 	if n == nil {
-		return nil, nfsv4.ErrStale
+		return nil, dahredi.ErrStale
 	}
 	fs.cachePut(p, n)
 	return n, nil
@@ -458,24 +458,24 @@ func trimSlash(p string) string {
 // findHashed resolves the hashed components rest below the directory at
 // prefix by listing directories and matching name hashes, trying every
 // candidate when hashes collide, and checking the full path hash.
-func (fs *FS) findHashed(r *nfsv4.Request, prefix string, rest []pathComp, fullHash uint64) (string, Node, error) {
+func (fs *FS) findHashed(r *dahredi.Request, prefix string, rest []pathComp, fullHash uint64) (string, Node, error) {
 	dn, err := fs.walk(r, prefix)
 	if err != nil {
 		return "", nil, err
 	}
 	if len(rest) == 0 {
 		if pathHash(prefix) != fullHash {
-			return "", nil, nfsv4.ErrStale
+			return "", nil, dahredi.ErrStale
 		}
 		return prefix, dn, nil
 	}
 	d, ok := dn.(Dir)
 	if !ok {
-		return "", nil, nfsv4.ErrStale
+		return "", nil, dahredi.ErrStale
 	}
 	ents, err := d.ReadDir(r)
 	if err != nil {
-		return "", nil, nfsv4.ErrStale
+		return "", nil, dahredi.ErrStale
 	}
 	for _, ent := range ents {
 		if compHash(ent.Name) != rest[0].hash || !validName(ent.Name) {
@@ -492,7 +492,7 @@ func (fs *FS) findHashed(r *nfsv4.Request, prefix string, rest []pathComp, fullH
 			return p, n, nil
 		}
 	}
-	return "", nil, nfsv4.ErrStale
+	return "", nil, dahredi.ErrStale
 }
 
 func childPath(dir, name string) string {
@@ -502,13 +502,13 @@ func childPath(dir, name string) string {
 	return dir + "/" + name
 }
 
-// Root implements nfsv4.FS.
-func (fs *FS) Root(r *nfsv4.Request) (nfsv4.FileHandle, error) {
+// Root implements dahredi.FS.
+func (fs *FS) Root(r *dahredi.Request) (dahredi.FileHandle, error) {
 	return rootHandle, nil
 }
 
 // attrs returns n's attributes, filling in a FileID if needed.
-func attrs(r *nfsv4.Request, p string, n Node) (*nfsv4.Attrs, error) {
+func attrs(r *dahredi.Request, p string, n Node) (*dahredi.Attrs, error) {
 	a, err := n.Attr(r)
 	if err != nil {
 		return nil, err
@@ -536,8 +536,8 @@ func fileID(p string) uint64 {
 	return id
 }
 
-// GetAttr implements nfsv4.FS.
-func (fs *FS) GetAttr(r *nfsv4.Request, h nfsv4.FileHandle, want nfsv4.AttrMask) (*nfsv4.Attrs, error) {
+// GetAttr implements dahredi.FS.
+func (fs *FS) GetAttr(r *dahredi.Request, h dahredi.FileHandle, want dahredi.AttrMask) (*dahredi.Attrs, error) {
 	p, n, err := fs.resolve(r, h)
 	if err != nil {
 		return nil, err
@@ -545,8 +545,8 @@ func (fs *FS) GetAttr(r *nfsv4.Request, h nfsv4.FileHandle, want nfsv4.AttrMask)
 	return attrs(r, p, n)
 }
 
-// Lookup implements nfsv4.FS.
-func (fs *FS) Lookup(r *nfsv4.Request, dir nfsv4.FileHandle, name string) (nfsv4.FileHandle, *nfsv4.Attrs, error) {
+// Lookup implements dahredi.FS.
+func (fs *FS) Lookup(r *dahredi.Request, dir dahredi.FileHandle, name string) (dahredi.FileHandle, *dahredi.Attrs, error) {
 	dp, dn, err := fs.resolve(r, dir)
 	if err != nil {
 		return nil, nil, err
@@ -554,61 +554,61 @@ func (fs *FS) Lookup(r *nfsv4.Request, dir nfsv4.FileHandle, name string) (nfsv4
 	d, ok := dn.(Dir)
 	if !ok {
 		if _, ok := dn.(Symlink); ok {
-			return nil, nil, nfsv4.ErrSymlink
+			return nil, nil, dahredi.ErrSymlink
 		}
-		return nil, nil, nfsv4.ErrNotDir
+		return nil, nil, dahredi.ErrNotDir
 	}
 	n, err := d.Lookup(r, name)
 	if err != nil {
 		if isNotExist(err) {
-			return nil, nil, nfsv4.ErrNoEnt
+			return nil, nil, dahredi.ErrNoEnt
 		}
 		return nil, nil, err
 	}
 	if n == nil {
-		return nil, nil, nfsv4.ErrNoEnt
+		return nil, nil, dahredi.ErrNoEnt
 	}
 	cp := childPath(dp, name)
 	fs.cachePut(cp, n)
 	return fs.handleFor(cp), nil, nil
 }
 
-// LookupParent implements nfsv4.FS.
-func (fs *FS) LookupParent(r *nfsv4.Request, dir nfsv4.FileHandle) (nfsv4.FileHandle, error) {
+// LookupParent implements dahredi.FS.
+func (fs *FS) LookupParent(r *dahredi.Request, dir dahredi.FileHandle) (dahredi.FileHandle, error) {
 	p, n, err := fs.resolve(r, dir)
 	if err != nil {
 		return nil, err
 	}
 	if _, ok := n.(Dir); !ok {
 		if _, ok := n.(Symlink); ok {
-			return nil, nfsv4.ErrSymlink
+			return nil, dahredi.ErrSymlink
 		}
-		return nil, nfsv4.ErrNotDir
+		return nil, dahredi.ErrNotDir
 	}
 	parent, _ := path.Split(p)
 	return fs.handleFor(trimSlash(parent)), nil
 }
 
-// ReadDir implements nfsv4.FS. Cookies are positions in the listing
+// ReadDir implements dahredi.FS. Cookies are positions in the listing
 // returned by Dir.ReadDir.
-func (fs *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDirArgs, emit func(nfsv4.DirEntry) bool) (nfsv4.ReadDirResult, error) {
+func (fs *FS) ReadDir(r *dahredi.Request, dir dahredi.FileHandle, args dahredi.ReadDirArgs, emit func(dahredi.DirEntry) bool) (dahredi.ReadDirResult, error) {
 	dp, dn, err := fs.resolve(r, dir)
 	if err != nil {
-		return nfsv4.ReadDirResult{}, err
+		return dahredi.ReadDirResult{}, err
 	}
 	d, ok := dn.(Dir)
 	if !ok {
-		return nfsv4.ReadDirResult{}, nfsv4.ErrNotDir
+		return dahredi.ReadDirResult{}, dahredi.ErrNotDir
 	}
 	ents, err := d.ReadDir(r)
 	if err != nil {
-		return nfsv4.ReadDirResult{}, err
+		return dahredi.ReadDirResult{}, err
 	}
 	start := 0
 	if args.Cookie != 0 {
 		// The cookie for entry i is i+3, so resume at Cookie-2.
 		if args.Cookie < 3 || args.Cookie-2 > uint64(len(ents)) {
-			return nfsv4.ReadDirResult{}, nfsv4.ErrBadCookie
+			return dahredi.ReadDirResult{}, dahredi.ErrBadCookie
 		}
 		start = int(args.Cookie - 2)
 	}
@@ -616,7 +616,7 @@ func (fs *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDir
 	for i := start; i < len(ents); i++ {
 		ent := ents[i]
 		cp := childPath(dp, ent.Name)
-		de := nfsv4.DirEntry{
+		de := dahredi.DirEntry{
 			Name:   ent.Name,
 			Cookie: uint64(i) + 3,
 		}
@@ -632,7 +632,7 @@ func (fs *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDir
 			fs.cachePut(cp, n)
 			a, err := attrs(r, cp, n)
 			if err != nil {
-				return nfsv4.ReadDirResult{}, err
+				return dahredi.ReadDirResult{}, err
 			}
 			de.Handle = fs.handleFor(cp)
 			de.Attrs = a
@@ -643,11 +643,11 @@ func (fs *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDir
 			break
 		}
 	}
-	return nfsv4.ReadDirResult{}, nil
+	return dahredi.ReadDirResult{}, nil
 }
 
-// Read implements nfsv4.FS.
-func (fs *FS) Read(r *nfsv4.Request, h nfsv4.FileHandle, off uint64, p []byte) (int, bool, error) {
+// Read implements dahredi.FS.
+func (fs *FS) Read(r *dahredi.Request, h dahredi.FileHandle, off uint64, p []byte) (int, bool, error) {
 	_, n, err := fs.resolve(r, h)
 	if err != nil {
 		return 0, false, err
@@ -655,9 +655,9 @@ func (fs *FS) Read(r *nfsv4.Request, h nfsv4.FileHandle, off uint64, p []byte) (
 	f, ok := n.(File)
 	if !ok {
 		if _, ok := n.(Dir); ok {
-			return 0, false, nfsv4.ErrIsDir
+			return 0, false, dahredi.ErrIsDir
 		}
-		return 0, false, nfsv4.ErrInval
+		return 0, false, dahredi.ErrInval
 	}
 	if off > 1<<63-1 {
 		return 0, true, nil
@@ -672,8 +672,8 @@ func (fs *FS) Read(r *nfsv4.Request, h nfsv4.FileHandle, off uint64, p []byte) (
 	return got, false, nil
 }
 
-// ReadLink implements nfsv4.FS.
-func (fs *FS) ReadLink(r *nfsv4.Request, h nfsv4.FileHandle) (string, error) {
+// ReadLink implements dahredi.FS.
+func (fs *FS) ReadLink(r *dahredi.Request, h dahredi.FileHandle) (string, error) {
 	_, n, err := fs.resolve(r, h)
 	if err != nil {
 		return "", err
@@ -681,18 +681,18 @@ func (fs *FS) ReadLink(r *nfsv4.Request, h nfsv4.FileHandle) (string, error) {
 	l, ok := n.(Symlink)
 	if !ok {
 		if _, ok := n.(Dir); ok {
-			return "", nfsv4.ErrIsDir
+			return "", dahredi.ErrIsDir
 		}
-		return "", nfsv4.ErrInval
+		return "", dahredi.ErrInval
 	}
 	return l.Readlink(r)
 }
 
-// Delegate implements nfsv4.Delegator.
-func (fs *FS) Delegate(r *nfsv4.Request, h nfsv4.FileHandle, a *nfsv4.Attrs) nfsv4.Delegation {
+// Delegate implements dahredi.Delegator.
+func (fs *FS) Delegate(r *dahredi.Request, h dahredi.FileHandle, a *dahredi.Attrs) dahredi.Delegation {
 	_, n, err := fs.resolve(r, h)
 	if err != nil {
-		return nfsv4.Delegation{}
+		return dahredi.Delegation{}
 	}
 	if cc, ok := n.(CacheController); ok {
 		return cc.CachePolicy(r)
@@ -700,14 +700,14 @@ func (fs *FS) Delegate(r *nfsv4.Request, h nfsv4.FileHandle, a *nfsv4.Attrs) nfs
 	return fs.opts.DefaultCache
 }
 
-// StatFS implements nfsv4.StatFSer.
-func (fs *FS) StatFS(r *nfsv4.Request, h nfsv4.FileHandle) (*nfsv4.FSStat, error) {
+// StatFS implements dahredi.StatFSer.
+func (fs *FS) StatFS(r *dahredi.Request, h dahredi.FileHandle) (*dahredi.FSStat, error) {
 	if fs.opts.StatFS == nil {
-		return &nfsv4.FSStat{}, nil
+		return &dahredi.FSStat{}, nil
 	}
 	return fs.opts.StatFS(r)
 }
 
 func isNotExist(err error) bool {
-	return errors.Is(err, iofs.ErrNotExist) || errors.Is(err, nfsv4.ErrNoEnt)
+	return errors.Is(err, iofs.ErrNotExist) || errors.Is(err, dahredi.ErrNoEnt)
 }

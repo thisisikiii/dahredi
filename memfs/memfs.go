@@ -20,18 +20,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/nodefs"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/nodefs"
 )
 
 // FS is an in-memory filesystem. It embeds the *nodefs.FS that serves it,
-// which is what to use as the nfsv4.Server's FS.
+// which is what to use as the dahredi.Server's FS.
 type FS struct {
 	*nodefs.FS
 
 	mu   sync.Mutex
 	root *node
-	srv  *nfsv4.Server
+	srv  *dahredi.Server
 }
 
 // node is a file, directory, or symlink.
@@ -39,35 +39,35 @@ type node struct {
 	fs *FS
 
 	// The following are guarded by fs.mu.
-	attrs     nfsv4.Attrs
+	attrs     dahredi.Attrs
 	data      []byte
 	target    string
 	children  map[string]*node
 	immutable bool
-	cache     nfsv4.Delegation
+	cache     dahredi.Delegation
 }
 
 // New returns a new FS with an empty root directory.
 func New() *FS {
 	m := &FS{}
-	m.root = m.newNode(nfsv4.TypeDir, 0o755)
+	m.root = m.newNode(dahredi.TypeDir, 0o755)
 	m.FS = nodefs.New(dirNode{m.root}, nil)
 	return m
 }
 
 // SetServer sets the server whose delegations are recalled before files
 // change.
-func (m *FS) SetServer(srv *nfsv4.Server) {
+func (m *FS) SetServer(srv *dahredi.Server) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.srv = srv
 }
 
-func (m *FS) newNode(t nfsv4.FileType, mode uint32) *node {
+func (m *FS) newNode(t dahredi.FileType, mode uint32) *node {
 	now := time.Now()
 	n := &node{
 		fs: m,
-		attrs: nfsv4.Attrs{
+		attrs: dahredi.Attrs{
 			// FileID is left zero, so nodefs derives it from the
 			// path, keeping it stable across restarts regardless of
 			// the order in which the tree is built.
@@ -78,7 +78,7 @@ func (m *FS) newNode(t nfsv4.FileType, mode uint32) *node {
 			ChangeTime: now,
 		},
 	}
-	if t == nfsv4.TypeDir {
+	if t == dahredi.TypeDir {
 		n.children = make(map[string]*node)
 		n.attrs.Size = 4096
 	}
@@ -100,7 +100,7 @@ func (m *FS) mkdirAllLocked(comps []string) *node {
 	for _, c := range comps {
 		child, ok := n.children[c]
 		if !ok {
-			child = m.newNode(nfsv4.TypeDir, 0o755)
+			child = m.newNode(dahredi.TypeDir, 0o755)
 			child.immutable = n.immutable
 			child.cache = n.cache
 			n.children[c] = child
@@ -127,7 +127,7 @@ func (m *FS) MkdirAll(p string) error {
 // WriteFile creates or replaces the contents of the regular file p,
 // creating parent directories as needed. It panics if p is immutable.
 func (m *FS) WriteFile(p string, data []byte, mode uint32) error {
-	return m.add(p, nfsv4.TypeReg, mode, func(n *node) {
+	return m.add(p, dahredi.TypeReg, mode, func(n *node) {
 		n.data = slices.Clone(data)
 		n.attrs.Size = uint64(len(data))
 	})
@@ -135,13 +135,13 @@ func (m *FS) WriteFile(p string, data []byte, mode uint32) error {
 
 // Symlink creates or replaces the symlink p pointing to target.
 func (m *FS) Symlink(target, p string) error {
-	return m.add(p, nfsv4.TypeSymlink, 0o777, func(n *node) {
+	return m.add(p, dahredi.TypeSymlink, 0o777, func(n *node) {
 		n.target = target
 		n.attrs.Size = uint64(len(target))
 	})
 }
 
-func (m *FS) add(p string, t nfsv4.FileType, mode uint32, set func(*node)) error {
+func (m *FS) add(p string, t dahredi.FileType, mode uint32, set func(*node)) error {
 	comps := split(p)
 	if len(comps) == 0 {
 		panic("memfs: can't replace the root")
@@ -256,17 +256,17 @@ func (m *FS) affectedLocked(comps []string, remove bool) []string {
 // forever. Immutable files can't be changed, but new entries may still be
 // added to immutable directories created by MkdirAll.
 func (m *FS) SetImmutable(p string) {
-	m.setCache(p, nfsv4.Delegation{Grant: true}, true)
+	m.setCache(p, dahredi.Delegation{Grant: true}, true)
 }
 
 // SetCachePolicy sets the cache policy of p and everything below it
 // (including things created below it later). Changes to mutable objects
 // recall delegations, so granting delegations for mutable objects is safe.
-func (m *FS) SetCachePolicy(p string, d nfsv4.Delegation) {
+func (m *FS) SetCachePolicy(p string, d dahredi.Delegation) {
 	m.setCache(p, d, false)
 }
 
-func (m *FS) setCache(p string, d nfsv4.Delegation, immutable bool) {
+func (m *FS) setCache(p string, d dahredi.Delegation, immutable bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := m.root
@@ -300,49 +300,49 @@ type (
 
 func wrap(n *node) nodefs.Node {
 	switch n.attrs.Type {
-	case nfsv4.TypeDir:
+	case dahredi.TypeDir:
 		return dirNode{n}
-	case nfsv4.TypeReg:
+	case dahredi.TypeReg:
 		return fileNode{n}
-	case nfsv4.TypeSymlink:
+	case dahredi.TypeSymlink:
 		return symlinkNode{n}
 	}
 	return otherNode{n}
 }
 
-func (n *node) attr() (*nfsv4.Attrs, error) {
+func (n *node) attr() (*dahredi.Attrs, error) {
 	n.fs.mu.Lock()
 	defer n.fs.mu.Unlock()
 	a := n.attrs
 	return &a, nil
 }
 
-func (n *node) cachePolicy() nfsv4.Delegation {
+func (n *node) cachePolicy() dahredi.Delegation {
 	n.fs.mu.Lock()
 	defer n.fs.mu.Unlock()
 	return n.cache
 }
 
-func (d dirNode) Attr(r *nfsv4.Request) (*nfsv4.Attrs, error)     { return d.n.attr() }
-func (d fileNode) Attr(r *nfsv4.Request) (*nfsv4.Attrs, error)    { return d.n.attr() }
-func (d symlinkNode) Attr(r *nfsv4.Request) (*nfsv4.Attrs, error) { return d.n.attr() }
-func (d otherNode) Attr(r *nfsv4.Request) (*nfsv4.Attrs, error)   { return d.n.attr() }
+func (d dirNode) Attr(r *dahredi.Request) (*dahredi.Attrs, error)     { return d.n.attr() }
+func (d fileNode) Attr(r *dahredi.Request) (*dahredi.Attrs, error)    { return d.n.attr() }
+func (d symlinkNode) Attr(r *dahredi.Request) (*dahredi.Attrs, error) { return d.n.attr() }
+func (d otherNode) Attr(r *dahredi.Request) (*dahredi.Attrs, error)   { return d.n.attr() }
 
-func (d dirNode) CachePolicy(r *nfsv4.Request) nfsv4.Delegation     { return d.n.cachePolicy() }
-func (d fileNode) CachePolicy(r *nfsv4.Request) nfsv4.Delegation    { return d.n.cachePolicy() }
-func (d symlinkNode) CachePolicy(r *nfsv4.Request) nfsv4.Delegation { return d.n.cachePolicy() }
+func (d dirNode) CachePolicy(r *dahredi.Request) dahredi.Delegation     { return d.n.cachePolicy() }
+func (d fileNode) CachePolicy(r *dahredi.Request) dahredi.Delegation    { return d.n.cachePolicy() }
+func (d symlinkNode) CachePolicy(r *dahredi.Request) dahredi.Delegation { return d.n.cachePolicy() }
 
-func (d dirNode) Lookup(r *nfsv4.Request, name string) (nodefs.Node, error) {
+func (d dirNode) Lookup(r *dahredi.Request, name string) (nodefs.Node, error) {
 	d.n.fs.mu.Lock()
 	defer d.n.fs.mu.Unlock()
 	c, ok := d.n.children[name]
 	if !ok {
-		return nil, nfsv4.ErrNoEnt
+		return nil, dahredi.ErrNoEnt
 	}
 	return wrap(c), nil
 }
 
-func (d dirNode) ReadDir(r *nfsv4.Request) ([]nodefs.DirEntry, error) {
+func (d dirNode) ReadDir(r *dahredi.Request) ([]nodefs.DirEntry, error) {
 	d.n.fs.mu.Lock()
 	defer d.n.fs.mu.Unlock()
 	ents := make([]nodefs.DirEntry, 0, len(d.n.children))
@@ -353,7 +353,7 @@ func (d dirNode) ReadDir(r *nfsv4.Request) ([]nodefs.DirEntry, error) {
 	return ents, nil
 }
 
-func (f fileNode) ReadAt(r *nfsv4.Request, p []byte, off int64) (int, error) {
+func (f fileNode) ReadAt(r *dahredi.Request, p []byte, off int64) (int, error) {
 	f.n.fs.mu.Lock()
 	defer f.n.fs.mu.Unlock()
 	if off >= int64(len(f.n.data)) {
@@ -366,7 +366,7 @@ func (f fileNode) ReadAt(r *nfsv4.Request, p []byte, off int64) (int, error) {
 	return n, nil
 }
 
-func (s symlinkNode) Readlink(r *nfsv4.Request) (string, error) {
+func (s symlinkNode) Readlink(r *dahredi.Request) (string, error) {
 	s.n.fs.mu.Lock()
 	defer s.n.fs.mu.Unlock()
 	return s.n.target, nil

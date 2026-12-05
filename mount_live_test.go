@@ -3,7 +3,7 @@
 
 //go:build linux || darwin
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"fmt"
@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/memfs"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/memfs"
 )
 
 // TestKernelLiveUpdates checks that clients see changes to live files,
@@ -37,9 +37,9 @@ func TestKernelLiveUpdates(t *testing.T) {
 			m := memfs.New()
 			m.WriteFile("live/f.txt", []byte("value 000\n"), 0o444)
 			if tt.deleg {
-				m.SetCachePolicy("live", nfsv4.Delegation{Grant: true})
+				m.SetCachePolicy("live", dahredi.Delegation{Grant: true})
 			}
-			srv := &nfsv4.Server{FS: m, Logf: t.Logf, ChangeIsMonotonic: tt.monotonic}
+			srv := &dahredi.Server{FS: m, Logf: t.Logf, ChangeIsMonotonic: tt.monotonic}
 			m.SetServer(srv)
 			dir := mountServer(t, srv, tt.vers, "actimeo=1")
 			for i := range 4 {

@@ -1,32 +1,32 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"bytes"
 	"fmt"
 	"testing"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/internal/testfs"
-	"github.com/thisisikiii/fleetnfs/memfs"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/internal/testfs"
+	"github.com/thisisikiii/dahredi/memfs"
 )
 
 // lookuppConformanceFS uses handles that do not have the nodefs format.
 type lookuppConformanceFS struct {
-	nfsv4.FS
-	typ         nfsv4.FileType
+	dahredi.FS
+	typ         dahredi.FileType
 	parentCalls int
 }
 
-func (fs *lookuppConformanceFS) GetAttr(r *nfsv4.Request, fh nfsv4.FileHandle, want nfsv4.AttrMask) (*nfsv4.Attrs, error) {
-	return &nfsv4.Attrs{
+func (fs *lookuppConformanceFS) GetAttr(r *dahredi.Request, fh dahredi.FileHandle, want dahredi.AttrMask) (*dahredi.Attrs, error) {
+	return &dahredi.Attrs{
 		Type: fs.typ,
 	}, nil
 }
 
-func (fs *lookuppConformanceFS) LookupParent(r *nfsv4.Request, fh nfsv4.FileHandle) (nfsv4.FileHandle, error) {
+func (fs *lookuppConformanceFS) LookupParent(r *dahredi.Request, fh dahredi.FileHandle) (dahredi.FileHandle, error) {
 	fs.parentCalls++
 	return fs.Root(r)
 }
@@ -34,34 +34,34 @@ func (fs *lookuppConformanceFS) LookupParent(r *nfsv4.Request, fh nfsv4.FileHand
 func TestFSConformanceLookupp(t *testing.T) {
 	for _, minor := range []uint32{1, 2} {
 		for _, tt := range []struct {
-			typ  nfsv4.FileType
-			want nfsv4.Status
+			typ  dahredi.FileType
+			want dahredi.Status
 		}{
-			{nfsv4.TypeSymlink, nfsv4.ErrSymlink},
-			{nfsv4.TypeReg, nfsv4.ErrNotDir},
-			{nfsv4.TypeFIFO, nfsv4.ErrNotDir},
-			{nfsv4.TypeDir, nfsv4.OK},
-			{nfsv4.TypeAttrDir, nfsv4.OK},
+			{dahredi.TypeSymlink, dahredi.ErrSymlink},
+			{dahredi.TypeReg, dahredi.ErrNotDir},
+			{dahredi.TypeFIFO, dahredi.ErrNotDir},
+			{dahredi.TypeDir, dahredi.OK},
+			{dahredi.TypeAttrDir, dahredi.OK},
 		} {
 			t.Run(fmt.Sprintf("%d/%v", minor, tt.typ), func(t *testing.T) {
 				fs := &lookuppConformanceFS{
 					FS:  testfs.New(),
 					typ: tt.typ,
 				}
-				c := newSessionClient(t, &nfsv4.Server{
+				c := newSessionClient(t, &dahredi.Server{
 					FS: fs,
 				}, false)
 				c.MinorVersion = minor
 				b, slot := c.Seq()
-				b.Op(nfsv4.OpPutFH).Opaque([]byte("abc"))
-				b.Op(nfsv4.OpLookupp)
+				b.Op(dahredi.OpPutFH).Opaque([]byte("abc"))
+				b.Op(dahredi.OpLookupp)
 				r, err := c.DoSeq(b, slot)
 				if err != nil {
 					t.Fatal(err)
 				}
-				must(t, r, nfsv4.OpPutFH)
-				expect(t, r, nfsv4.OpLookupp, tt.want)
-				if tt.want != nfsv4.OK && fs.parentCalls != 0 {
+				must(t, r, dahredi.OpPutFH)
+				expect(t, r, dahredi.OpLookupp, tt.want)
+				if tt.want != dahredi.OK && fs.parentCalls != 0 {
 					t.Error("LookupParent called for a non-directory")
 				}
 			})
@@ -77,42 +77,42 @@ func TestFSConformanceLookuppNodeTree(t *testing.T) {
 	if err := fs.Symlink("dir", "link"); err != nil {
 		t.Fatal(err)
 	}
-	c := newSessionClient(t, &nfsv4.Server{
+	c := newSessionClient(t, &dahredi.Server{
 		FS: fs,
 	}, false)
 	for _, tt := range []struct {
 		path string
-		want nfsv4.Status
+		want dahredi.Status
 	}{
-		{"link", nfsv4.ErrSymlink},
-		{"dir/file", nfsv4.ErrNotDir},
-		{"dir", nfsv4.OK},
-		{"", nfsv4.ErrNoEnt},
+		{"link", dahredi.ErrSymlink},
+		{"dir/file", dahredi.ErrNotDir},
+		{"dir", dahredi.OK},
+		{"", dahredi.ErrNoEnt},
 	} {
 		t.Run(tt.path, func(t *testing.T) {
 			b, slot := c.Seq()
-			b.Op(nfsv4.OpPutFH).Opaque(fs.Handle(tt.path))
-			b.Op(nfsv4.OpLookupp)
-			b.Op(nfsv4.OpGetFH)
+			b.Op(dahredi.OpPutFH).Opaque(fs.Handle(tt.path))
+			b.Op(dahredi.OpLookupp)
+			b.Op(dahredi.OpGetFH)
 			r, err := c.DoSeq(b, slot)
 			if err != nil {
 				t.Fatal(err)
 			}
-			must(t, r, nfsv4.OpPutFH)
-			expect(t, r, nfsv4.OpLookupp, tt.want)
-			if tt.want == nfsv4.OK {
-				must(t, r, nfsv4.OpGetFH)
-				if got := r.D.Opaque(nfsv4.MaxFileHandleSize); !bytes.Equal(got, fs.Handle("")) {
+			must(t, r, dahredi.OpPutFH)
+			expect(t, r, dahredi.OpLookupp, tt.want)
+			if tt.want == dahredi.OK {
+				must(t, r, dahredi.OpGetFH)
+				if got := r.D.Opaque(dahredi.MaxFileHandleSize); !bytes.Equal(got, fs.Handle("")) {
 					t.Fatalf("parent = %x; want root", got)
 				}
 			}
 		})
 	}
 	b, slot := c.Seq()
-	b.Op(nfsv4.OpLookupp)
+	b.Op(dahredi.OpLookupp)
 	r, err := c.DoSeq(b, slot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expect(t, r, nfsv4.OpLookupp, nfsv4.ErrNoFileHandle)
+	expect(t, r, dahredi.OpLookupp, dahredi.ErrNoFileHandle)
 }

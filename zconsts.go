@@ -5,7 +5,7 @@
 // doc/rfc7863-nfs42.x (the NFSv4.2 XDR description from RFC 7863) plus the
 // RFC 8276 extended attribute operations, then renamed to Go style.
 
-package nfsv4
+package dahredi
 
 // NFSv4 status codes (nfsstat4).
 const (

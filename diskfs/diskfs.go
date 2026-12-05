@@ -1,4 +1,4 @@
-// Copyright (c) 2026 fleetnfs authors
+// Copyright (c) 2026 Dahredi authors
 // SPDX-License-Identifier: BSD-3-Clause
 
 //go:build linux
@@ -29,7 +29,7 @@ import (
 	"sync"
 	"time"
 
-	nfsv4 "github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 	"golang.org/x/sys/unix"
 )
 
@@ -58,7 +58,7 @@ type FS struct {
 	root    string
 	rootFd  int // the export root, also the mount fd for open_by_handle_at
 	mountID int
-	rootFH  nfsv4.FileHandle
+	rootFH  dahredi.FileHandle
 	key     []byte
 	opts    Options
 
@@ -84,8 +84,8 @@ const handleVersion = 1
 const macLen = 8
 
 // New returns an FS serving dir. In read-only mode the result doesn't
-// implement nfsv4.WriteFS.
-func New(dir string, opts Options) (nfsv4.FS, error) {
+// implement dahredi.WriteFS.
+func New(dir string, opts Options) (dahredi.FS, error) {
 	if len(opts.Secret) < 16 {
 		return nil, errors.New("diskfs: secret must be at least 16 bytes")
 	}
@@ -130,7 +130,7 @@ func New(dir string, opts Options) (nfsv4.FS, error) {
 
 // encode turns a kernel handle into a signed NFS filehandle:
 // version(1) type(4) handle(n) mac(8).
-func (f *FS) encode(h unix.FileHandle) nfsv4.FileHandle {
+func (f *FS) encode(h unix.FileHandle) dahredi.FileHandle {
 	b := make([]byte, 0, 1+4+len(h.Bytes())+macLen)
 	b = append(b, handleVersion)
 	b = binary.BigEndian.AppendUint32(b, uint32(h.Type()))
@@ -144,20 +144,20 @@ func (f *FS) mac(b []byte) []byte {
 	return m.Sum(nil)[:macLen]
 }
 
-func (f *FS) decode(fh nfsv4.FileHandle) (unix.FileHandle, error) {
-	if len(fh) < 1+4+macLen || fh[0] != handleVersion || len(fh) > nfsv4.MaxFileHandleSize {
-		return unix.FileHandle{}, nfsv4.ErrBadHandle
+func (f *FS) decode(fh dahredi.FileHandle) (unix.FileHandle, error) {
+	if len(fh) < 1+4+macLen || fh[0] != handleVersion || len(fh) > dahredi.MaxFileHandleSize {
+		return unix.FileHandle{}, dahredi.ErrBadHandle
 	}
 	body, sum := fh[:len(fh)-macLen], fh[len(fh)-macLen:]
 	if !hmac.Equal(sum, f.mac(body)) {
-		return unix.FileHandle{}, nfsv4.ErrBadHandle
+		return unix.FileHandle{}, dahredi.ErrBadHandle
 	}
 	return unix.NewFileHandle(int32(binary.BigEndian.Uint32(body[1:5])), body[5:]), nil
 }
 
 // get returns the cached entry for fh, opening it if needed. Call put
 // when done.
-func (f *FS) get(fh nfsv4.FileHandle) (*entry, error) {
+func (f *FS) get(fh dahredi.FileHandle) (*entry, error) {
 	key := string(fh)
 	f.mu.Lock()
 	if e := f.cache[key]; e != nil {
@@ -277,7 +277,7 @@ type cred struct {
 	groups   []int
 }
 
-func (f *FS) cred(r *nfsv4.Request) cred {
+func (f *FS) cred(r *dahredi.Request) cred {
 	c := r.Cred
 	anon := cred{uid: f.opts.AnonUID, gid: f.opts.AnonGID}
 	if c.Flavor != 1 { // not AUTH_SYS
@@ -300,7 +300,7 @@ func (f *FS) cred(r *nfsv4.Request) cred {
 
 // asUser runs fn on a locked OS thread with the caller's filesystem
 // identity, so the kernel checks permissions and assigns ownership.
-func (f *FS) asUser(r *nfsv4.Request, fn func() error) error {
+func (f *FS) asUser(r *dahredi.Request, fn func() error) error {
 	c := f.cred(r)
 	if c.uid == 0 && c.gid == 0 {
 		return fn()
@@ -337,8 +337,8 @@ func statxAt(dirfd int, name string) (*unix.Statx_t, error) {
 
 func ts(t unix.StatxTimestamp) time.Time { return time.Unix(t.Sec, int64(t.Nsec)) }
 
-func attrsOf(st *unix.Statx_t) *nfsv4.Attrs {
-	a := &nfsv4.Attrs{
+func attrsOf(st *unix.Statx_t) *dahredi.Attrs {
+	a := &dahredi.Attrs{
 		Change:     uint64(st.Ctime.Sec)*1e9 + uint64(st.Ctime.Nsec),
 		Size:       st.Size,
 		SpaceUsed:  st.Blocks * 512,
@@ -347,7 +347,7 @@ func attrsOf(st *unix.Statx_t) *nfsv4.Attrs {
 		NumLinks:   st.Nlink,
 		UID:        st.Uid,
 		GID:        st.Gid,
-		RawDev:     nfsv4.Device{Major: st.Rdev_major, Minor: st.Rdev_minor},
+		RawDev:     dahredi.Device{Major: st.Rdev_major, Minor: st.Rdev_minor},
 		ModTime:    ts(st.Mtime),
 		ChangeTime: ts(st.Ctime),
 		AccessTime: ts(st.Atime),
@@ -357,28 +357,28 @@ func attrsOf(st *unix.Statx_t) *nfsv4.Attrs {
 	}
 	switch uint32(st.Mode) & unix.S_IFMT {
 	case unix.S_IFREG:
-		a.Type = nfsv4.TypeReg
+		a.Type = dahredi.TypeReg
 	case unix.S_IFDIR:
-		a.Type = nfsv4.TypeDir
+		a.Type = dahredi.TypeDir
 	case unix.S_IFLNK:
-		a.Type = nfsv4.TypeSymlink
+		a.Type = dahredi.TypeSymlink
 	case unix.S_IFBLK:
-		a.Type = nfsv4.TypeBlock
+		a.Type = dahredi.TypeBlock
 	case unix.S_IFCHR:
-		a.Type = nfsv4.TypeChar
+		a.Type = dahredi.TypeChar
 	case unix.S_IFSOCK:
-		a.Type = nfsv4.TypeSocket
+		a.Type = dahredi.TypeSocket
 	case unix.S_IFIFO:
-		a.Type = nfsv4.TypeFIFO
+		a.Type = dahredi.TypeFIFO
 	}
 	return a
 }
 
-// Root implements nfsv4.FS.
-func (f *FS) Root(r *nfsv4.Request) (nfsv4.FileHandle, error) { return f.rootFH, nil }
+// Root implements dahredi.FS.
+func (f *FS) Root(r *dahredi.Request) (dahredi.FileHandle, error) { return f.rootFH, nil }
 
-// GetAttr implements nfsv4.FS.
-func (f *FS) GetAttr(r *nfsv4.Request, fh nfsv4.FileHandle, want nfsv4.AttrMask) (*nfsv4.Attrs, error) {
+// GetAttr implements dahredi.FS.
+func (f *FS) GetAttr(r *dahredi.Request, fh dahredi.FileHandle, want dahredi.AttrMask) (*dahredi.Attrs, error) {
 	e, err := f.get(fh)
 	if err != nil {
 		return nil, err
@@ -394,13 +394,13 @@ func (f *FS) GetAttr(r *nfsv4.Request, fh nfsv4.FileHandle, want nfsv4.AttrMask)
 // child returns the handle and attributes of name in the open directory
 // dirfd. Objects on other mounts are refused: their handles wouldn't
 // resolve against the export's mount.
-func (f *FS) child(dirfd int, name string) (nfsv4.FileHandle, *nfsv4.Attrs, error) {
+func (f *FS) child(dirfd int, name string) (dahredi.FileHandle, *dahredi.Attrs, error) {
 	h, mnt, err := unix.NameToHandleAt(dirfd, name, 0)
 	if err != nil {
 		return nil, nil, err
 	}
 	if mnt != f.mountID {
-		return nil, nil, nfsv4.ErrAccess
+		return nil, nil, dahredi.ErrAccess
 	}
 	st, err := statxAt(dirfd, name)
 	if err != nil {
@@ -409,8 +409,8 @@ func (f *FS) child(dirfd int, name string) (nfsv4.FileHandle, *nfsv4.Attrs, erro
 	return f.encode(h), attrsOf(st), nil
 }
 
-// Lookup implements nfsv4.FS.
-func (f *FS) Lookup(r *nfsv4.Request, dir nfsv4.FileHandle, name string) (fh nfsv4.FileHandle, a *nfsv4.Attrs, err error) {
+// Lookup implements dahredi.FS.
+func (f *FS) Lookup(r *dahredi.Request, dir dahredi.FileHandle, name string) (fh dahredi.FileHandle, a *dahredi.Attrs, err error) {
 	e, err := f.get(dir)
 	if err != nil {
 		return nil, nil, err
@@ -423,8 +423,8 @@ func (f *FS) Lookup(r *nfsv4.Request, dir nfsv4.FileHandle, name string) (fh nfs
 	return fh, a, err
 }
 
-// LookupParent implements nfsv4.FS.
-func (f *FS) LookupParent(r *nfsv4.Request, dir nfsv4.FileHandle) (nfsv4.FileHandle, error) {
+// LookupParent implements dahredi.FS.
+func (f *FS) LookupParent(r *dahredi.Request, dir dahredi.FileHandle) (dahredi.FileHandle, error) {
 	e, err := f.get(dir)
 	if err != nil {
 		return nil, err
@@ -440,17 +440,17 @@ func (f *FS) LookupParent(r *nfsv4.Request, dir nfsv4.FileHandle) (nfsv4.FileHan
 		return nil, err
 	}
 	if mnt != f.mountID {
-		return nil, nfsv4.ErrAccess
+		return nil, dahredi.ErrAccess
 	}
 	return f.encode(h), nil
 }
 
-// ReadDir implements nfsv4.FS. Cookies are the directory's own seek
+// ReadDir implements dahredi.FS. Cookies are the directory's own seek
 // offsets plus 3 (0-2 are reserved), so they stay valid across changes.
-func (f *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDirArgs, emit func(nfsv4.DirEntry) bool) (nfsv4.ReadDirResult, error) {
+func (f *FS) ReadDir(r *dahredi.Request, dir dahredi.FileHandle, args dahredi.ReadDirArgs, emit func(dahredi.DirEntry) bool) (dahredi.ReadDirResult, error) {
 	e, err := f.get(dir)
 	if err != nil {
-		return nfsv4.ReadDirResult{}, err
+		return dahredi.ReadDirResult{}, err
 	}
 	defer f.put(e)
 	err = f.asUser(r, func() error {
@@ -461,7 +461,7 @@ func (f *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDirA
 		defer unix.Close(dfd)
 		if args.Cookie != 0 {
 			if _, err := unix.Seek(dfd, int64(args.Cookie-3), 0); err != nil {
-				return nfsv4.ErrBadCookie
+				return dahredi.ErrBadCookie
 			}
 		}
 		withAttrs := !args.Want.IsEmpty()
@@ -490,7 +490,7 @@ func (f *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDirA
 				if nm == "." || nm == ".." {
 					continue
 				}
-				de := nfsv4.DirEntry{Name: nm, Cookie: off + 3}
+				de := dahredi.DirEntry{Name: nm, Cookie: off + 3}
 				if withAttrs {
 					fh, a, err := f.child(dfd, nm)
 					if err != nil {
@@ -504,7 +504,7 @@ func (f *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDirA
 			}
 		}
 	})
-	return nfsv4.ReadDirResult{}, err
+	return dahredi.ReadDirResult{}, err
 }
 
 // mayAccess reports whether c may read (want 4) or write (want 2) an
@@ -540,7 +540,7 @@ func containsGID(gs []int, g uint32) bool {
 
 // openIO checks access to the regular file fh and returns its entry,
 // descriptor and stat.
-func (f *FS) openIO(r *nfsv4.Request, fh nfsv4.FileHandle, write bool) (*entry, int, *unix.Statx_t, error) {
+func (f *FS) openIO(r *dahredi.Request, fh dahredi.FileHandle, write bool) (*entry, int, *unix.Statx_t, error) {
 	e, err := f.get(fh)
 	if err != nil {
 		return nil, -1, nil, err
@@ -554,10 +554,10 @@ func (f *FS) openIO(r *nfsv4.Request, fh nfsv4.FileHandle, write bool) (*entry, 
 	case unix.S_IFREG:
 	case unix.S_IFDIR:
 		f.put(e)
-		return nil, -1, nil, nfsv4.ErrIsDir
+		return nil, -1, nil, dahredi.ErrIsDir
 	default:
 		f.put(e)
-		return nil, -1, nil, nfsv4.ErrInval
+		return nil, -1, nil, dahredi.ErrInval
 	}
 	want := uint32(4)
 	if write {
@@ -565,7 +565,7 @@ func (f *FS) openIO(r *nfsv4.Request, fh nfsv4.FileHandle, write bool) (*entry, 
 	}
 	if !mayAccess(f.cred(r), st, want) {
 		f.put(e)
-		return nil, -1, nil, nfsv4.ErrAccess
+		return nil, -1, nil, dahredi.ErrAccess
 	}
 	fd, err := e.ioFd(write)
 	if err != nil {
@@ -575,8 +575,8 @@ func (f *FS) openIO(r *nfsv4.Request, fh nfsv4.FileHandle, write bool) (*entry, 
 	return e, fd, st, nil
 }
 
-// Read implements nfsv4.FS.
-func (f *FS) Read(r *nfsv4.Request, fh nfsv4.FileHandle, off uint64, p []byte) (int, bool, error) {
+// Read implements dahredi.FS.
+func (f *FS) Read(r *dahredi.Request, fh dahredi.FileHandle, off uint64, p []byte) (int, bool, error) {
 	e, fd, st, err := f.openIO(r, fh, false)
 	if err != nil {
 		return 0, false, err
@@ -601,8 +601,8 @@ func (f *FS) Read(r *nfsv4.Request, fh nfsv4.FileHandle, off uint64, p []byte) (
 	return n, eof, nil
 }
 
-// ReadLink implements nfsv4.FS.
-func (f *FS) ReadLink(r *nfsv4.Request, fh nfsv4.FileHandle) (string, error) {
+// ReadLink implements dahredi.FS.
+func (f *FS) ReadLink(r *dahredi.Request, fh dahredi.FileHandle) (string, error) {
 	e, err := f.get(fh)
 	if err != nil {
 		return "", err
@@ -612,35 +612,35 @@ func (f *FS) ReadLink(r *nfsv4.Request, fh nfsv4.FileHandle) (string, error) {
 	n, err := unix.Readlinkat(e.pathFd, "", buf)
 	if err != nil {
 		if err == unix.ENOENT {
-			return "", nfsv4.ErrInval // not a symlink
+			return "", dahredi.ErrInval // not a symlink
 		}
 		return "", err
 	}
 	return string(buf[:n]), nil
 }
 
-// StatFS implements nfsv4.StatFSer.
-func (f *FS) StatFS(r *nfsv4.Request, fh nfsv4.FileHandle) (*nfsv4.FSStat, error) {
+// StatFS implements dahredi.StatFSer.
+func (f *FS) StatFS(r *dahredi.Request, fh dahredi.FileHandle) (*dahredi.FSStat, error) {
 	var s unix.Statfs_t
 	if err := unix.Fstatfs(f.rootFd, &s); err != nil {
 		return nil, err
 	}
 	bs := uint64(s.Bsize)
-	return &nfsv4.FSStat{
+	return &dahredi.FSStat{
 		SpaceTotal: s.Blocks * bs, SpaceFree: s.Bfree * bs, SpaceAvail: s.Bavail * bs,
 		FilesTotal: s.Files, FilesFree: s.Ffree, FilesAvail: s.Ffree,
 	}, nil
 }
 
-// Access implements nfsv4.Accesser from the mode bits and the squashed
+// Access implements dahredi.Accesser from the mode bits and the squashed
 // identity. The kernel still checks each operation.
-func (f *FS) Access(r *nfsv4.Request, fh nfsv4.FileHandle, a *nfsv4.Attrs, req uint32) (uint32, error) {
+func (f *FS) Access(r *dahredi.Request, fh dahredi.FileHandle, a *dahredi.Attrs, req uint32) (uint32, error) {
 	c := f.cred(r)
 	var bits uint32
 	switch {
 	case c.uid == 0:
 		bits = 6
-		if a.Type == nfsv4.TypeDir || a.Mode&0o111 != 0 {
+		if a.Type == dahredi.TypeDir || a.Mode&0o111 != 0 {
 			bits |= 1
 		}
 	case c.uid == a.UID:
@@ -655,19 +655,19 @@ func (f *FS) Access(r *nfsv4.Request, fh nfsv4.FileHandle, a *nfsv4.Attrs, req u
 	}
 	var allowed uint32
 	if bits&4 != 0 {
-		allowed |= nfsv4.AccessRead
+		allowed |= dahredi.AccessRead
 	}
 	if bits&2 != 0 {
-		allowed |= nfsv4.AccessModify | nfsv4.AccessExtend
-		if a.Type == nfsv4.TypeDir {
-			allowed |= nfsv4.AccessDelete
+		allowed |= dahredi.AccessModify | dahredi.AccessExtend
+		if a.Type == dahredi.TypeDir {
+			allowed |= dahredi.AccessDelete
 		}
 	}
 	if bits&1 != 0 {
-		if a.Type == nfsv4.TypeDir {
-			allowed |= nfsv4.AccessLookup
+		if a.Type == dahredi.TypeDir {
+			allowed |= dahredi.AccessLookup
 		}
-		allowed |= nfsv4.AccessExecute
+		allowed |= dahredi.AccessExecute
 	}
 	return allowed & req, nil
 }

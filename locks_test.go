@@ -1,7 +1,7 @@
-// Copyright (c) 2026 fleetnfs authors
+// Copyright (c) 2026 Dahredi authors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import "testing"
 

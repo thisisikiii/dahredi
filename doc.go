@@ -1,13 +1,14 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Package nfsv4 implements a read-only NFSv4.1 server for virtual
-// filesystems.
+// Package dahredi implements an NFSv4.1 server, read-write when the FS
+// implements WriteFS and read-only otherwise. It is the protocol core of
+// Dahredi, forked from github.com/tailscale/nfsv4.
 //
 // The server speaks NFSv4 minor versions 1 and 2 (RFC 8881, RFC 7862) over
 // TCP, which the Linux and macOS (since macOS 26) kernels can mount
 // directly on any port, with no portmapper, mountd, or root privileges on
-// the server side. Write operations fail with ErrROFS.
+// the server side. Without WriteFS, write operations fail with ErrROFS.
 //
 // # Layers
 //
@@ -95,4 +96,4 @@
 // directory change notifications (directory delegations are recalled
 // instead). Byte-range locks are always granted, since locks on read-only
 // files never conflict.
-package nfsv4
+package dahredi

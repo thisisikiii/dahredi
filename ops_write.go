@@ -1,14 +1,14 @@
-// Copyright (c) 2026 fleetnfs authors
+// Copyright (c) 2026 Dahredi authors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 // Write support: WRITE, COMMIT, CREATE, REMOVE, RENAME, LINK and SETATTR.

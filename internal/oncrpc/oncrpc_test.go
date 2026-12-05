@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 func TestRecordFragments(t *testing.T) {

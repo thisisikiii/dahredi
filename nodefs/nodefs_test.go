@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 // tnode is a simple test node.
@@ -24,23 +24,23 @@ type tnode struct {
 	readdirs *int
 }
 
-func (n *tnode) Attr(r *nfsv4.Request) (*nfsv4.Attrs, error) {
+func (n *tnode) Attr(r *dahredi.Request) (*dahredi.Attrs, error) {
 	if n.children != nil {
-		return &nfsv4.Attrs{Type: nfsv4.TypeDir, Mode: 0o755}, nil
+		return &dahredi.Attrs{Type: dahredi.TypeDir, Mode: 0o755}, nil
 	}
-	return &nfsv4.Attrs{Type: nfsv4.TypeReg, Mode: 0o644, Size: uint64(len(n.data))}, nil
+	return &dahredi.Attrs{Type: dahredi.TypeReg, Mode: 0o644, Size: uint64(len(n.data))}, nil
 }
 
-func (n dirT) Lookup(r *nfsv4.Request, name string) (Node, error) {
+func (n dirT) Lookup(r *dahredi.Request, name string) (Node, error) {
 	*n.lookups++
 	c, ok := n.children[name]
 	if !ok {
-		return nil, nfsv4.ErrNoEnt
+		return nil, dahredi.ErrNoEnt
 	}
 	return c.node(), nil
 }
 
-func (n dirT) ReadDir(r *nfsv4.Request) ([]DirEntry, error) {
+func (n dirT) ReadDir(r *dahredi.Request) ([]DirEntry, error) {
 	*n.readdirs++
 	var ents []DirEntry
 	for name := range n.children {
@@ -60,7 +60,7 @@ func (n *tnode) node() Node {
 type dirT struct{ *tnode }
 type fileT struct{ *tnode }
 
-func (f fileT) ReadAt(r *nfsv4.Request, p []byte, off int64) (int, error) {
+func (f fileT) ReadAt(r *dahredi.Request, p []byte, off int64) (int, error) {
 	if off >= int64(len(f.data)) {
 		return 0, io.EOF
 	}
@@ -100,10 +100,10 @@ func newTree(paths ...string) *tree {
 	return t
 }
 
-var req = &nfsv4.Request{}
+var req = &dahredi.Request{}
 
 // lookupPath looks up p from the root with fs, returning its handle.
-func lookupPath(t *testing.T, fs *FS, p string) nfsv4.FileHandle {
+func lookupPath(t *testing.T, fs *FS, p string) dahredi.FileHandle {
 	t.Helper()
 	h, _ := fs.Root(req)
 	for _, c := range strings.Split(p, "/") {
@@ -116,7 +116,7 @@ func lookupPath(t *testing.T, fs *FS, p string) nfsv4.FileHandle {
 	return h
 }
 
-func readAll(t *testing.T, fs *FS, h nfsv4.FileHandle) string {
+func readAll(t *testing.T, fs *FS, h dahredi.FileHandle) string {
 	t.Helper()
 	buf := make([]byte, 1000)
 	n, eof, err := fs.Read(req, h, 0, buf)
@@ -150,7 +150,7 @@ func TestResolveAfterRestart(t *testing.T) {
 	}
 	tr := newTree(paths...)
 	fs1 := New(dirT{tr.root}, nil)
-	handles := map[string]nfsv4.FileHandle{}
+	handles := map[string]dahredi.FileHandle{}
 	for _, p := range paths {
 		handles[p] = lookupPath(t, fs1, p)
 		if got := readAll(t, fs1, handles[p]); got != "contents of "+p {
@@ -171,11 +171,11 @@ func TestResolveAfterRestart(t *testing.T) {
 		if got := readAll(t, fs2, handles[p]); got != "contents of "+p {
 			t.Errorf("after restart, %q: read %q", p, got)
 		}
-		a, err := fs2.GetAttr(req, handles[p], nfsv4.AttrMask{})
+		a, err := fs2.GetAttr(req, handles[p], dahredi.AttrMask{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		a1, _ := fs1.GetAttr(req, handles[p], nfsv4.AttrMask{})
+		a1, _ := fs1.GetAttr(req, handles[p], dahredi.AttrMask{})
 		if a.FileID != a1.FileID || a.FileID == 0 {
 			t.Errorf("%q: FileID %d after restart; was %d", p, a.FileID, a1.FileID)
 		}
@@ -196,10 +196,10 @@ func TestResolveAfterRestart(t *testing.T) {
 	// Handles for things that no longer exist are stale.
 	delete(tr.root.children, "short")
 	fs3 := New(dirT{tr.root}, nil)
-	if _, err := fs3.GetAttr(req, handles["short/file.txt"], nfsv4.AttrMask{}); !errors.Is(err, nfsv4.ErrStale) {
+	if _, err := fs3.GetAttr(req, handles["short/file.txt"], dahredi.AttrMask{}); !errors.Is(err, dahredi.ErrStale) {
 		t.Errorf("removed file: %v", err)
 	}
-	if _, err := fs3.GetAttr(req, nfsv4.FileHandle{0x99}, nfsv4.AttrMask{}); !errors.Is(err, nfsv4.ErrBadHandle) {
+	if _, err := fs3.GetAttr(req, dahredi.FileHandle{0x99}, dahredi.AttrMask{}); !errors.Is(err, dahredi.ErrBadHandle) {
 		t.Errorf("garbage handle: %v", err)
 	}
 }
@@ -220,7 +220,7 @@ func TestTableHandles(t *testing.T) {
 	}
 	// They don't survive a restart.
 	fs2 := New(dirT{tr.root}, nil)
-	if _, err := fs2.GetAttr(req, h, nfsv4.AttrMask{}); !errors.Is(err, nfsv4.ErrStale) {
+	if _, err := fs2.GetAttr(req, h, dahredi.AttrMask{}); !errors.Is(err, dahredi.ErrStale) {
 		t.Errorf("table handle after restart: %v", err)
 	}
 }
@@ -241,7 +241,7 @@ func TestLookupParentAndReadDir(t *testing.T) {
 
 	var names []string
 	var last uint64
-	_, err = fs.ReadDir(req, hb, nfsv4.ReadDirArgs{Want: nfsv4.MakeAttrMask(nfsv4.AttrType)}, func(e nfsv4.DirEntry) bool {
+	_, err = fs.ReadDir(req, hb, dahredi.ReadDirArgs{Want: dahredi.MakeAttrMask(dahredi.AttrType)}, func(e dahredi.DirEntry) bool {
 		names = append(names, e.Name)
 		last = e.Cookie
 		if e.Attrs == nil || e.Handle == nil {
@@ -254,18 +254,18 @@ func TestLookupParentAndReadDir(t *testing.T) {
 	}
 	// Resuming after the last cookie yields nothing.
 	n := 0
-	fs.ReadDir(req, hb, nfsv4.ReadDirArgs{Cookie: last}, func(e nfsv4.DirEntry) bool { n++; return true })
+	fs.ReadDir(req, hb, dahredi.ReadDirArgs{Cookie: last}, func(e dahredi.DirEntry) bool { n++; return true })
 	if n != 0 {
 		t.Errorf("resumed listing has %d entries", n)
 	}
-	if _, err := fs.ReadDir(req, hb, nfsv4.ReadDirArgs{Cookie: 1000}, func(nfsv4.DirEntry) bool { return true }); !errors.Is(err, nfsv4.ErrBadCookie) {
+	if _, err := fs.ReadDir(req, hb, dahredi.ReadDirArgs{Cookie: 1000}, func(dahredi.DirEntry) bool { return true }); !errors.Is(err, dahredi.ErrBadCookie) {
 		t.Errorf("bad cookie: %v", err)
 	}
 	hc := lookupPath(t, fs, "a/b/c.txt")
-	if _, _, err := fs.Lookup(req, hc, "x"); !errors.Is(err, nfsv4.ErrNotDir) {
+	if _, _, err := fs.Lookup(req, hc, "x"); !errors.Is(err, dahredi.ErrNotDir) {
 		t.Errorf("Lookup in file: %v", err)
 	}
-	if _, _, err := fs.Lookup(req, hb, "nope"); !errors.Is(err, nfsv4.ErrNoEnt) {
+	if _, _, err := fs.Lookup(req, hb, "nope"); !errors.Is(err, dahredi.ErrNoEnt) {
 		t.Errorf("Lookup missing: %v", err)
 	}
 }
@@ -273,19 +273,19 @@ func TestLookupParentAndReadDir(t *testing.T) {
 func TestCraftedHandles(t *testing.T) {
 	tr := newTree("a/b.txt", "c.txt")
 	fs := New(dirT{tr.root}, nil)
-	for _, h := range []nfsv4.FileHandle{
+	for _, h := range []dahredi.FileHandle{
 		{fmtPath, 2, '.', '.', 5, 'c', '.', 't', 'x', 't'},
 		{fmtPath, 1, '.', 5, 'c', '.', 't', 'x', 't'},
 		{fmtPath, 7, 'a', '/', 'b', '.', 't', 'x', 't'},
 		{fmtPath, 3, 'a', 0, 'b'},
 		// A short path in the hashed format isn't canonical.
-		append(nfsv4.FileHandle{fmtPath, 1, 'a', 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+		append(dahredi.FileHandle{fmtPath, 1, 'a', 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
 	} {
-		if _, err := fs.GetAttr(req, h, nfsv4.AttrMask{}); err == nil {
+		if _, err := fs.GetAttr(req, h, dahredi.AttrMask{}); err == nil {
 			t.Errorf("GetAttr(%q) succeeded", h)
 		}
 	}
-	if _, err := fs.ReadDir(req, rootHandle, nfsv4.ReadDirArgs{Cookie: 1 << 63}, func(nfsv4.DirEntry) bool { return true }); !errors.Is(err, nfsv4.ErrBadCookie) {
+	if _, err := fs.ReadDir(req, rootHandle, dahredi.ReadDirArgs{Cookie: 1 << 63}, func(dahredi.DirEntry) bool { return true }); !errors.Is(err, dahredi.ErrBadCookie) {
 		t.Errorf("huge cookie: %v", err)
 	}
 }

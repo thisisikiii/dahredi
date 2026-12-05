@@ -1,14 +1,14 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"slices"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs/internal/oncrpc"
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/oncrpc"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 const (
@@ -122,7 +122,7 @@ func (cp *compound) opExchangeID(d *xdr.Decoder, e *xdr.Encoder) Status {
 			}
 		}
 		if len(m.clients) >= maxClients {
-			m.s.logf("nfsv4: too many clients (%d); refusing EXCHANGE_ID", len(m.clients))
+			m.s.logf("dahredi: too many clients (%d); refusing EXCHANGE_ID", len(m.clients))
 			return ErrDelay
 		}
 		cl = newClient(m.newClientID())
@@ -155,7 +155,7 @@ func (cp *compound) opExchangeID(d *xdr.Decoder, e *xdr.Encoder) Status {
 	// eir_server_impl_id
 	e.Uint32(1)
 	e.String("tailscale.com")
-	e.String("github.com/thisisikiii/fleetnfs")
+	e.String("github.com/thisisikiii/dahredi")
 	e.Int64(0)
 	e.Uint32(0)
 	return OK
@@ -297,7 +297,7 @@ func (cp *compound) opCreateSession(d *xdr.Decoder, e *xdr.Encoder) Status {
 	m.sessions[sess.id] = sess
 	cl.sessions[sess.id] = sess
 	m.bindForeLocked(sess, cp.c)
-	cp.s.debugf("nfsv4: client %#x (%s) created session: flags %#x (granted %#x), %d slots, back chan %+v",
+	cp.s.debugf("dahredi: client %#x (%s) created session: flags %#x (granted %#x), %d slots, back chan %+v",
 		cl.id, cl.info.ImplName, flags, rflags, len(sess.slots), back)
 
 	start := e.Len()

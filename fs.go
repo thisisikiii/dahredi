@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"context"
@@ -265,7 +265,7 @@ func (r *Request) Context() context.Context { return r.ctx }
 // It does not change r.
 func (r *Request) WithContext(ctx context.Context) *Request {
 	if ctx == nil {
-		panic("nfsv4: nil context")
+		panic("dahredi: nil context")
 	}
 	r2 := *r
 	r2.ctx = ctx

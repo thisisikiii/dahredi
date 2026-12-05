@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-package nfsv4
+package dahredi
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs/internal/xdr"
+	"github.com/thisisikiii/dahredi/internal/xdr"
 )
 
 const (
@@ -184,7 +184,7 @@ func (m *stateManager) recall(d *delegState) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if !isClosed(d.done) {
-			s.logf("nfsv4: revoking delegation from client %#x (%s): %s", d.client.id, d.client.info.ImplName, why)
+			s.logf("dahredi: revoking delegation from client %#x (%s): %s", d.client.id, d.client.info.ImplName, why)
 			m.revokeDelegLocked(d)
 		}
 	}
@@ -237,7 +237,7 @@ func (m *stateManager) recall(d *delegState) {
 		}
 		switch {
 		case err != nil:
-			s.debugf("nfsv4: CB_RECALL to client %#x: %v", d.client.id, err)
+			s.debugf("dahredi: CB_RECALL to client %#x: %v", d.client.id, err)
 			if !wait(time.Second) {
 				return
 			}
@@ -267,7 +267,7 @@ func (m *stateManager) recall(d *delegState) {
 				return
 			}
 		default:
-			s.debugf("nfsv4: CB_RECALL to client %#x: %v", d.client.id, st)
+			s.debugf("dahredi: CB_RECALL to client %#x: %v", d.client.id, st)
 			if !wait(time.Second) {
 				return
 			}

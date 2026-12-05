@@ -7,15 +7,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 func statTimes(st *syscall.Stat_t) (atime, ctime time.Time) {
 	return timespec(st.Atim), timespec(st.Ctim)
 }
 
-func rawDev(rdev uint64) nfsv4.Device {
-	return nfsv4.Device{
+func rawDev(rdev uint64) dahredi.Device {
+	return dahredi.Device{
 		Major: uint32((rdev>>8)&0xfff | (rdev>>32)&^0xfff),
 		Minor: uint32(rdev&0xff | (rdev>>12)&^0xff),
 	}

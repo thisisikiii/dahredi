@@ -7,18 +7,18 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 type conformanceLink struct{}
 
-func (conformanceLink) Attr(*nfsv4.Request) (*nfsv4.Attrs, error) {
-	return &nfsv4.Attrs{
-		Type: nfsv4.TypeSymlink,
+func (conformanceLink) Attr(*dahredi.Request) (*dahredi.Attrs, error) {
+	return &dahredi.Attrs{
+		Type: dahredi.TypeSymlink,
 	}, nil
 }
 
-func (conformanceLink) Readlink(*nfsv4.Request) (string, error) { return "target", nil }
+func (conformanceLink) Readlink(*dahredi.Request) (string, error) { return "target", nil }
 
 func TestFSConformanceLookupParentTypes(t *testing.T) {
 	tr := newTree("dir/file")
@@ -28,11 +28,11 @@ func TestFSConformanceLookupParentTypes(t *testing.T) {
 	fs.cachePut("link", conformanceLink{})
 	for _, tt := range []struct {
 		path string
-		want nfsv4.Status
+		want dahredi.Status
 	}{
-		{"dir/file", nfsv4.ErrNotDir},
-		{"link", nfsv4.ErrSymlink},
-		{"missing", nfsv4.ErrStale},
+		{"dir/file", dahredi.ErrNotDir},
+		{"link", dahredi.ErrSymlink},
+		{"missing", dahredi.ErrStale},
 	} {
 		if _, err := fs.LookupParent(req, fs.Handle(tt.path)); !errors.Is(err, tt.want) {
 			t.Errorf("LookupParent(%q) = %v; want %v", tt.path, err, tt.want)

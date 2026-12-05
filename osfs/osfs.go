@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/nodefs"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/nodefs"
 )
 
 // Options are options for New.
@@ -46,11 +46,11 @@ func New(dir string, opts *Options) (*nodefs.FS, error) {
 		o = *opts
 	}
 	if o.Immutable {
-		o.Nodefs.DefaultCache = nfsv4.Delegation{Grant: true}
+		o.Nodefs.DefaultCache = dahredi.Delegation{Grant: true}
 	}
 	rootDev, _ := devIno(fi)
 	if o.Nodefs.StatFS == nil {
-		o.Nodefs.StatFS = func(r *nfsv4.Request) (*nfsv4.FSStat, error) { return statFS(dir) }
+		o.Nodefs.StatFS = func(r *dahredi.Request) (*dahredi.FSStat, error) { return statFS(dir) }
 	}
 	return nodefs.New(osDir{osNode{path: dir, rootDev: rootDev}}, &o.Nodefs), nil
 }
@@ -66,7 +66,7 @@ type (
 	osSymlink struct{ osNode }
 )
 
-func (n osNode) Attr(r *nfsv4.Request) (*nfsv4.Attrs, error) {
+func (n osNode) Attr(r *dahredi.Request) (*dahredi.Attrs, error) {
 	fi, err := os.Lstat(n.path)
 	if err != nil {
 		return nil, err
@@ -87,9 +87,9 @@ func (n osNode) child(name string, fi fs.FileInfo) nodefs.Node {
 	return c
 }
 
-func (d osDir) Lookup(r *nfsv4.Request, name string) (nodefs.Node, error) {
+func (d osDir) Lookup(r *dahredi.Request, name string) (nodefs.Node, error) {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
-		return nil, nfsv4.ErrNoEnt // never escape the served directory
+		return nil, dahredi.ErrNoEnt // never escape the served directory
 	}
 	fi, err := os.Lstat(filepath.Join(d.path, name))
 	if err != nil {
@@ -98,7 +98,7 @@ func (d osDir) Lookup(r *nfsv4.Request, name string) (nodefs.Node, error) {
 	return d.child(name, fi), nil
 }
 
-func (d osDir) ReadDir(r *nfsv4.Request) ([]nodefs.DirEntry, error) {
+func (d osDir) ReadDir(r *dahredi.Request) ([]nodefs.DirEntry, error) {
 	des, err := os.ReadDir(d.path)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func (d osDir) ReadDir(r *nfsv4.Request) ([]nodefs.DirEntry, error) {
 	return ents, nil
 }
 
-func (f osFile) ReadAt(r *nfsv4.Request, p []byte, off int64) (int, error) {
+func (f osFile) ReadAt(r *dahredi.Request, p []byte, off int64) (int, error) {
 	fh, err := os.Open(f.path)
 	if err != nil {
 		return 0, err
@@ -127,6 +127,6 @@ func (f osFile) ReadAt(r *nfsv4.Request, p []byte, off int64) (int, error) {
 	return n, err
 }
 
-func (s osSymlink) Readlink(r *nfsv4.Request) (string, error) {
+func (s osSymlink) Readlink(r *dahredi.Request) (string, error) {
 	return os.Readlink(s.path)
 }

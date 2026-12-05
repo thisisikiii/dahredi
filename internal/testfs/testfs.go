@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Package testfs is a simple in-memory nfsv4.FS using raw filehandles (the
+// Package testfs is a simple in-memory dahredi.FS using raw filehandles (the
 // 8-byte inode number), for tests.
 package testfs
 
@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 // FS is an in-memory filesystem.
@@ -33,14 +33,14 @@ type FS struct {
 	StaleHits atomic.Int64
 
 	// DelegatePolicy, if non-nil, decides delegations.
-	DelegatePolicy func(path string, a *nfsv4.Attrs) nfsv4.Delegation
+	DelegatePolicy func(path string, a *dahredi.Attrs) dahredi.Delegation
 }
 
 type node struct {
 	ino      uint64
 	parent   uint64
 	path     string
-	attrs    nfsv4.Attrs
+	attrs    dahredi.Attrs
 	data     []byte
 	target   string
 	children map[string]uint64
@@ -55,7 +55,7 @@ func New() *FS {
 		ino:      1,
 		parent:   1,
 		path:     "/",
-		attrs:    nfsv4.Attrs{Type: nfsv4.TypeDir, Mode: 0o755, FileID: 1, Change: 1, ModTime: modTime, Size: 4096},
+		attrs:    dahredi.Attrs{Type: dahredi.TypeDir, Mode: 0o755, FileID: 1, Change: 1, ModTime: modTime, Size: 4096},
 		children: map[string]uint64{},
 	}
 	return fs
@@ -75,7 +75,7 @@ func (fs *FS) mkdirAllLocked(p string) *node {
 				ino:      ino,
 				parent:   n.ino,
 				path:     path.Join(n.path, el),
-				attrs:    nfsv4.Attrs{Type: nfsv4.TypeDir, Mode: 0o755, FileID: ino, Change: 1, ModTime: modTime, Size: 4096},
+				attrs:    dahredi.Attrs{Type: dahredi.TypeDir, Mode: 0o755, FileID: ino, Change: 1, ModTime: modTime, Size: 4096},
 				children: map[string]uint64{},
 			}
 			n.children[el] = ino
@@ -93,7 +93,7 @@ func (fs *FS) MkdirAll(p string) {
 	fs.mkdirAllLocked(p)
 }
 
-func (fs *FS) addLocked(p string, a nfsv4.Attrs) *node {
+func (fs *FS) addLocked(p string, a dahredi.Attrs) *node {
 	dir := fs.mkdirAllLocked(path.Dir(p))
 	name := path.Base(p)
 	if ino, ok := dir.children[name]; ok {
@@ -117,7 +117,7 @@ func (fs *FS) addLocked(p string, a nfsv4.Attrs) *node {
 func (fs *FS) WriteFile(p string, data []byte, mode uint32) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	n := fs.addLocked(p, nfsv4.Attrs{Type: nfsv4.TypeReg, Mode: mode, Size: uint64(len(data)), ModTime: modTime, NumLinks: 1})
+	n := fs.addLocked(p, dahredi.Attrs{Type: dahredi.TypeReg, Mode: mode, Size: uint64(len(data)), ModTime: modTime, NumLinks: 1})
 	n.data = append([]byte(nil), data...)
 }
 
@@ -125,12 +125,12 @@ func (fs *FS) WriteFile(p string, data []byte, mode uint32) {
 func (fs *FS) Symlink(target, p string) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	n := fs.addLocked(p, nfsv4.Attrs{Type: nfsv4.TypeSymlink, Mode: 0o777, Size: uint64(len(target)), ModTime: modTime})
+	n := fs.addLocked(p, dahredi.Attrs{Type: dahredi.TypeSymlink, Mode: 0o777, Size: uint64(len(target)), ModTime: modTime})
 	n.target = target
 }
 
 // Handle returns the filehandle of p, or nil.
-func (fs *FS) Handle(p string) nfsv4.FileHandle {
+func (fs *FS) Handle(p string) dahredi.FileHandle {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	n := fs.nodes[1]
@@ -147,43 +147,43 @@ func (fs *FS) Handle(p string) nfsv4.FileHandle {
 	return fs.fh(n.ino)
 }
 
-func (fs *FS) fh(ino uint64) nfsv4.FileHandle {
-	var h nfsv4.FileHandle
+func (fs *FS) fh(ino uint64) dahredi.FileHandle {
+	var h dahredi.FileHandle
 	if fs.Gen != 0 && ino != 1 {
 		h = binary.BigEndian.AppendUint64(h, fs.Gen)
 	}
 	return binary.BigEndian.AppendUint64(h, ino)
 }
 
-func (fs *FS) nodeLocked(h nfsv4.FileHandle) (*node, error) {
+func (fs *FS) nodeLocked(h dahredi.FileHandle) (*node, error) {
 	var ino uint64
 	switch {
 	case len(h) == 8:
 		ino = binary.BigEndian.Uint64(h)
 		if fs.Gen != 0 && ino != 1 {
 			fs.StaleHits.Add(1)
-			return nil, nfsv4.ErrStale
+			return nil, dahredi.ErrStale
 		}
 	case len(h) == 16 && fs.Gen != 0:
 		if binary.BigEndian.Uint64(h) != fs.Gen {
 			fs.StaleHits.Add(1)
-			return nil, nfsv4.ErrStale
+			return nil, dahredi.ErrStale
 		}
 		ino = binary.BigEndian.Uint64(h[8:])
 	default:
-		return nil, nfsv4.ErrBadHandle
+		return nil, dahredi.ErrBadHandle
 	}
 	n, ok := fs.nodes[ino]
 	if !ok {
 		fs.StaleHits.Add(1)
-		return nil, nfsv4.ErrStale
+		return nil, dahredi.ErrStale
 	}
 	return n, nil
 }
 
-func (fs *FS) Root(r *nfsv4.Request) (nfsv4.FileHandle, error) { return fs.fh(1), nil }
+func (fs *FS) Root(r *dahredi.Request) (dahredi.FileHandle, error) { return fs.fh(1), nil }
 
-func (fs *FS) GetAttr(r *nfsv4.Request, h nfsv4.FileHandle, want nfsv4.AttrMask) (*nfsv4.Attrs, error) {
+func (fs *FS) GetAttr(r *dahredi.Request, h dahredi.FileHandle, want dahredi.AttrMask) (*dahredi.Attrs, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	n, err := fs.nodeLocked(h)
@@ -194,25 +194,25 @@ func (fs *FS) GetAttr(r *nfsv4.Request, h nfsv4.FileHandle, want nfsv4.AttrMask)
 	return &a, nil
 }
 
-func (fs *FS) Lookup(r *nfsv4.Request, dir nfsv4.FileHandle, name string) (nfsv4.FileHandle, *nfsv4.Attrs, error) {
+func (fs *FS) Lookup(r *dahredi.Request, dir dahredi.FileHandle, name string) (dahredi.FileHandle, *dahredi.Attrs, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	n, err := fs.nodeLocked(dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	if n.attrs.Type != nfsv4.TypeDir {
-		return nil, nil, nfsv4.ErrNotDir
+	if n.attrs.Type != dahredi.TypeDir {
+		return nil, nil, dahredi.ErrNotDir
 	}
 	ino, ok := n.children[name]
 	if !ok {
-		return nil, nil, nfsv4.ErrNoEnt
+		return nil, nil, dahredi.ErrNoEnt
 	}
 	a := fs.nodes[ino].attrs
 	return fs.fh(ino), &a, nil
 }
 
-func (fs *FS) LookupParent(r *nfsv4.Request, dir nfsv4.FileHandle) (nfsv4.FileHandle, error) {
+func (fs *FS) LookupParent(r *dahredi.Request, dir dahredi.FileHandle) (dahredi.FileHandle, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	n, err := fs.nodeLocked(dir)
@@ -222,23 +222,23 @@ func (fs *FS) LookupParent(r *nfsv4.Request, dir nfsv4.FileHandle) (nfsv4.FileHa
 	return fs.fh(n.parent), nil
 }
 
-func (fs *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDirArgs, emit func(nfsv4.DirEntry) bool) (nfsv4.ReadDirResult, error) {
+func (fs *FS) ReadDir(r *dahredi.Request, dir dahredi.FileHandle, args dahredi.ReadDirArgs, emit func(dahredi.DirEntry) bool) (dahredi.ReadDirResult, error) {
 	fs.mu.Lock()
 	n, err := fs.nodeLocked(dir)
 	if err != nil {
 		fs.mu.Unlock()
-		return nfsv4.ReadDirResult{}, err
+		return dahredi.ReadDirResult{}, err
 	}
-	if n.attrs.Type != nfsv4.TypeDir {
+	if n.attrs.Type != dahredi.TypeDir {
 		fs.mu.Unlock()
-		return nfsv4.ReadDirResult{}, nfsv4.ErrNotDir
+		return dahredi.ReadDirResult{}, dahredi.ErrNotDir
 	}
 	names := make([]string, 0, len(n.children))
 	for name := range n.children {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	var ents []nfsv4.DirEntry
+	var ents []dahredi.DirEntry
 	for i, name := range names {
 		cookie := uint64(i) + 3
 		if cookie <= args.Cookie {
@@ -246,7 +246,7 @@ func (fs *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDir
 		}
 		c := fs.nodes[n.children[name]]
 		a := c.attrs
-		ents = append(ents, nfsv4.DirEntry{Name: name, Cookie: cookie, Handle: fs.fh(c.ino), Attrs: &a})
+		ents = append(ents, dahredi.DirEntry{Name: name, Cookie: cookie, Handle: fs.fh(c.ino), Attrs: &a})
 	}
 	fs.mu.Unlock()
 	for _, ent := range ents {
@@ -254,10 +254,10 @@ func (fs *FS) ReadDir(r *nfsv4.Request, dir nfsv4.FileHandle, args nfsv4.ReadDir
 			break
 		}
 	}
-	return nfsv4.ReadDirResult{}, nil
+	return dahredi.ReadDirResult{}, nil
 }
 
-func (fs *FS) Read(r *nfsv4.Request, h nfsv4.FileHandle, off uint64, p []byte) (int, bool, error) {
+func (fs *FS) Read(r *dahredi.Request, h dahredi.FileHandle, off uint64, p []byte) (int, bool, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	n, err := fs.nodeLocked(h)
@@ -265,11 +265,11 @@ func (fs *FS) Read(r *nfsv4.Request, h nfsv4.FileHandle, off uint64, p []byte) (
 		return 0, false, err
 	}
 	switch n.attrs.Type {
-	case nfsv4.TypeReg:
-	case nfsv4.TypeDir:
-		return 0, false, nfsv4.ErrIsDir
+	case dahredi.TypeReg:
+	case dahredi.TypeDir:
+		return 0, false, dahredi.ErrIsDir
 	default:
-		return 0, false, nfsv4.ErrInval
+		return 0, false, dahredi.ErrInval
 	}
 	if off >= uint64(len(n.data)) {
 		return 0, true, nil
@@ -278,36 +278,36 @@ func (fs *FS) Read(r *nfsv4.Request, h nfsv4.FileHandle, off uint64, p []byte) (
 	return c, off+uint64(c) >= uint64(len(n.data)), nil
 }
 
-func (fs *FS) ReadLink(r *nfsv4.Request, h nfsv4.FileHandle) (string, error) {
+func (fs *FS) ReadLink(r *dahredi.Request, h dahredi.FileHandle) (string, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	n, err := fs.nodeLocked(h)
 	if err != nil {
 		return "", err
 	}
-	if n.attrs.Type != nfsv4.TypeSymlink {
-		return "", nfsv4.ErrInval
+	if n.attrs.Type != dahredi.TypeSymlink {
+		return "", dahredi.ErrInval
 	}
 	return n.target, nil
 }
 
-// Delegator returns an nfsv4.Delegator for fs using fs.DelegatePolicy.
-func (fs *FS) Delegator() nfsv4.Delegator { return delegator{fs} }
+// Delegator returns an dahredi.Delegator for fs using fs.DelegatePolicy.
+func (fs *FS) Delegator() dahredi.Delegator { return delegator{fs} }
 
 type delegator struct{ fs *FS }
 
-func (d delegator) Delegate(r *nfsv4.Request, h nfsv4.FileHandle, a *nfsv4.Attrs) nfsv4.Delegation {
+func (d delegator) Delegate(r *dahredi.Request, h dahredi.FileHandle, a *dahredi.Attrs) dahredi.Delegation {
 	d.fs.mu.Lock()
 	n, err := d.fs.nodeLocked(h)
 	d.fs.mu.Unlock()
 	if err != nil || d.fs.DelegatePolicy == nil {
-		return nfsv4.Delegation{}
+		return dahredi.Delegation{}
 	}
 	return d.fs.DelegatePolicy(n.path, a)
 }
 
-// WithDelegator wraps fs in an FS that also implements nfsv4.Delegator.
-func (fs *FS) WithDelegator() nfsv4.FS {
+// WithDelegator wraps fs in an FS that also implements dahredi.Delegator.
+func (fs *FS) WithDelegator() dahredi.FS {
 	return struct {
 		*FS
 		delegator

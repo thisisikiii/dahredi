@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
+	"github.com/thisisikiii/dahredi"
 )
 
 func devIno(fi fs.FileInfo) (dev, ino uint64) {
@@ -21,8 +21,8 @@ func devIno(fi fs.FileInfo) (dev, ino uint64) {
 	return uint64(st.Dev), uint64(st.Ino)
 }
 
-func attrsOf(fi fs.FileInfo, rootDev uint64) *nfsv4.Attrs {
-	a := &nfsv4.Attrs{
+func attrsOf(fi fs.FileInfo, rootDev uint64) *dahredi.Attrs {
+	a := &dahredi.Attrs{
 		Mode:    uint32(fi.Mode().Perm()),
 		Size:    uint64(fi.Size()),
 		ModTime: fi.ModTime(),
@@ -30,21 +30,21 @@ func attrsOf(fi fs.FileInfo, rootDev uint64) *nfsv4.Attrs {
 	m := fi.Mode()
 	switch {
 	case m.IsDir():
-		a.Type = nfsv4.TypeDir
+		a.Type = dahredi.TypeDir
 	case m.IsRegular():
-		a.Type = nfsv4.TypeReg
+		a.Type = dahredi.TypeReg
 	case m&fs.ModeSymlink != 0:
-		a.Type = nfsv4.TypeSymlink
+		a.Type = dahredi.TypeSymlink
 	case m&fs.ModeNamedPipe != 0:
-		a.Type = nfsv4.TypeFIFO
+		a.Type = dahredi.TypeFIFO
 	case m&fs.ModeSocket != 0:
-		a.Type = nfsv4.TypeSocket
+		a.Type = dahredi.TypeSocket
 	case m&fs.ModeCharDevice != 0:
-		a.Type = nfsv4.TypeChar
+		a.Type = dahredi.TypeChar
 	case m&fs.ModeDevice != 0:
-		a.Type = nfsv4.TypeBlock
+		a.Type = dahredi.TypeBlock
 	default:
-		a.Type = nfsv4.TypeReg
+		a.Type = dahredi.TypeReg
 	}
 	if m&fs.ModeSetuid != 0 {
 		a.Mode |= 0o4000
@@ -82,13 +82,13 @@ func timespec(ts syscall.Timespec) time.Time {
 	return time.Unix(int64(ts.Sec), int64(ts.Nsec))
 }
 
-func statFS(dir string) (*nfsv4.FSStat, error) {
+func statFS(dir string) (*dahredi.FSStat, error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return nil, err
 	}
 	bs := uint64(st.Bsize)
-	return &nfsv4.FSStat{
+	return &dahredi.FSStat{
 		SpaceTotal: uint64(st.Blocks) * bs,
 		SpaceFree:  uint64(st.Bfree) * bs,
 		SpaceAvail: uint64(st.Bavail) * bs,

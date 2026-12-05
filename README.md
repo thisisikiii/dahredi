@@ -1,8 +1,8 @@
-# fleetnfs
+# dahredi
 
 A small userspace NFS server for Linux. It is one static Go binary (3 MB) that speaks NFSv4.1 and 4.2 on a single TCP port, read-write, with no kernel nfsd, rpcbind or mountd. Idle, it uses about 4 MB of RAM.
 
-It started as a fork of [tailscale/nfsv4](https://github.com/tailscale/nfsv4), a well-tested but read-only NFSv4.1 library. fleetnfs adds everything a writable server needs and a disk backend built for speed. The original README is kept in [UPSTREAM-README.md](UPSTREAM-README.md).
+It started as a fork of [tailscale/nfsv4](https://github.com/tailscale/nfsv4), a well-tested but read-only NFSv4.1 library. dahredi adds everything a writable server needs and a disk backend built for speed. The original README is kept in [UPSTREAM-README.md](UPSTREAM-README.md).
 
 ## Why it exists
 
@@ -16,26 +16,26 @@ The machines it was built for run a kernel without `CONFIG_NFSD` and without the
 | embednfs | Rust | v4.1 | yes | macOS client first |
 | anyvm-org/nfsd | Python | v3, v4.x | yes | One file, not built for speed |
 
-tailscale/nfsv4 had the best protocol core (sessions, slot replay cache, delegations, conformance tests), so fleetnfs builds on it.
+tailscale/nfsv4 had the best protocol core (sessions, slot replay cache, delegations, conformance tests), so dahredi builds on it.
 
-## What fleetnfs adds
+## What dahredi adds
 
 - **Writes.** A `WriteFS` interface and the operations WRITE (unstable and FILE_SYNC), COMMIT, CREATE (directories, symlinks, FIFOs, sockets, devices), REMOVE, RENAME, LINK and SETATTR (mode, owner, group, size, atime, mtime). OPEN accepts write access and all create modes, including EXCLUSIVE4_1 with the verifier kept in the file times so a retransmitted create succeeds.
-- **Real POSIX locks.** Upstream granted every lock as a read lock. fleetnfs tracks byte ranges per lock owner, splits and merges them like `fcntl`, and returns the conflicting lock with NFS4ERR_DENIED. SQLite works on the mount.
+- **Real POSIX locks.** Upstream granted every lock as a read lock. dahredi tracks byte ranges per lock owner, splits and merges them like `fcntl`, and returns the conflicting lock with NFS4ERR_DENIED. SQLite works on the mount.
 - **A disk backend built on kernel file handles (`diskfs`).** Filehandles come from `name_to_handle_at`, as with the kernel server and Ganesha's VFS backend, so they survive renames and server restarts. Upstream's example backend used paths and reopened the file for every READ.
   - Each filehandle carries an HMAC-SHA256 tag. `open_by_handle_at` can open any inode on the filesystem, so without the tag a client could forge a handle to a file outside the export.
   - Open descriptors are cached (LRU, 4096 by default). Reads use `pread` on a cached descriptor. Files are opened for writing only on the first write, so the server never makes a binary busy (ETXTBSY) for local users.
   - Each operation runs with the caller's AUTH_SYS identity through per-thread `setfsuid`, `setfsgid` and `setgroups`. The kernel checks permissions, and new files belong to the caller. Squash modes `none`, `root` and `all` are available.
-- **A daemon (`cmd/fleetnfs`)** with a client network allowlist (loopback and the Tailscale ranges by default), a persistent filehandle key, and a systemd unit that keeps only the capabilities the server uses.
+- **A daemon (`cmd/dahredi`)** with a client network allowlist (loopback and the Tailscale ranges by default), a persistent filehandle key, and a systemd unit that keeps only the capabilities the server uses.
 
 ## Install
 
 ```sh
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o fleetnfs ./cmd/fleetnfs
-sudo sh deploy/install.sh          # installs the binary, unit and /etc/default/fleetnfs
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o dahredi ./cmd/dahredi
+sudo sh deploy/install.sh          # installs the binary, unit and /etc/default/dahredi
 ```
 
-Settings live in `/etc/default/fleetnfs` (export path, listen address, allowed networks, squash). The filehandle key is `/var/lib/fleetnfs/handle.key`. Keep it: if it is lost, every client's filehandles go stale and clients must remount.
+Settings live in `/etc/default/dahredi` (export path, listen address, allowed networks, squash). The filehandle key is `/var/lib/dahredi/handle.key`. Keep it: if it is lost, every client's filehandles go stale and clients must remount.
 
 ## Mount
 
@@ -80,4 +80,4 @@ See [BENCHMARKS.md](BENCHMARKS.md).
 
 ## License
 
-BSD 3-Clause. Original code copyright Tailscale Inc & AUTHORS; additions copyright fleetnfs authors.
+BSD 3-Clause. Original code copyright Tailscale Inc & AUTHORS; additions copyright dahredi authors.

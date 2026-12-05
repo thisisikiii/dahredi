@@ -3,7 +3,7 @@
 
 //go:build linux || darwin
 
-package nfsv4_test
+package dahredi_test
 
 import (
 	"bytes"
@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thisisikiii/fleetnfs"
-	"github.com/thisisikiii/fleetnfs/memfs"
+	"github.com/thisisikiii/dahredi"
+	"github.com/thisisikiii/dahredi/memfs"
 )
 
 // deepDir is a directory path too long to encode verbatim in a
@@ -45,7 +45,7 @@ func TestKernelServerRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	srv1 := &nfsv4.Server{FS: newRestartTree(), Logf: t.Logf}
+	srv1 := &dahredi.Server{FS: newRestartTree(), Logf: t.Logf}
 	go srv1.Serve(ln)
 	dir := mountPort(t, port, latestVersion(), "")
 
@@ -89,7 +89,7 @@ func TestKernelServerRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	srv2 := &nfsv4.Server{FS: newRestartTree(), Logf: t.Logf, Debugf: debugf(t)}
+	srv2 := &dahredi.Server{FS: newRestartTree(), Logf: t.Logf, Debugf: debugf(t)}
 	go srv2.Serve(ln2)
 
 	// The open file keeps working. (Drop the page cache first so the
