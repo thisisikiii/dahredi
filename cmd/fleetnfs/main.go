@@ -46,7 +46,6 @@ var (
 	verbose = flag.Bool("v", false, "log every operation (slow)")
 	stats   = flag.Duration("stats", 0, "log operation counters at this interval (0 = off)")
 	memMiB  = flag.Int("memlimit", 128, "soft memory limit in MiB (Go GC target)")
-	gcPct   = flag.Int("gcpercent", 400, "Go GC percent; the memory limit still caps the heap")
 )
 
 func main() {
@@ -63,10 +62,6 @@ func main() {
 		log.Fatal(err)
 	}
 	syscall.Umask(0) // clients send the mode they want
-	// Each 1 MiB READ or WRITE allocates; with the default GOGC=100 the
-	// small heap triggers a GC every few requests, costing about 40% of
-	// cold-read throughput. Collect less often and let the limit cap memory.
-	debug.SetGCPercent(*gcPct)
 	debug.SetMemoryLimit(int64(*memMiB) << 20)
 	// Request buffers (up to -maxio each, one per in-flight call) sit in a
 	// pool that only a GC empties. Without allocations no GC runs, so a
