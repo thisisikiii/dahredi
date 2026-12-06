@@ -2,7 +2,7 @@
 
 This guide shows you how to run day-to-day storage work in Dahredi: sign in, add storage nodes, create shares with one or more replicas, mount them, and fail a share over to another node. It covers the web console first, then the same jobs through the API and MCP.
 
-It describes Dahredi v0.1.4. The README covers building and installing the hub.
+It describes Dahredi v0.1.6. The README covers building and installing the hub.
 
 ## 1. Terms
 
@@ -14,7 +14,7 @@ It describes Dahredi v0.1.4. The README covers building and installing the hub.
 | Share | A directory that apps mount over NFS. One node holds the live copy. |
 | Primary | The node that holds the live copy of a share. Apps mount the share from the primary. |
 | Replica | Another node that keeps a full copy of a share. A share can have any number of replicas. |
-| Sync | One pass that copies changes from the primary to every replica. The hub runs one about 5 to 10 seconds after writes to a share stop, at least once a minute during steady writing, and every 5 minutes by default (`-sync-every`). |
+| Sync | One pass that copies changes from the primary to every replica. The hub runs one about 5 to 10 seconds after writes to a share stop, at least once a minute during steady writing, and every 5 minutes by default (`-sync-every`). Sync after writes needs v0.1.6 on the primary node; an older primary syncs on the schedule only. |
 | Promote | Make a replica the primary. The old primary becomes a replica. |
 
 ## 2. Sign in
