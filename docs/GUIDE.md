@@ -14,7 +14,7 @@ It describes Dahredi v0.1.4. The README covers building and installing the hub.
 | Share | A directory that apps mount over NFS. One node holds the live copy. |
 | Primary | The node that holds the live copy of a share. Apps mount the share from the primary. |
 | Replica | Another node that keeps a full copy of a share. A share can have any number of replicas. |
-| Sync | One pass that copies changes from the primary to every replica. The hub runs one every 5 minutes by default (`-sync-every`). |
+| Sync | One pass that copies changes from the primary to every replica. The hub runs one about 5 to 10 seconds after writes to a share stop, at least once a minute during steady writing, and every 5 minutes by default (`-sync-every`). |
 | Promote | Make a replica the primary. The old primary becomes a replica. |
 
 ## 2. Sign in
@@ -51,7 +51,7 @@ The console shows the agent token once. Press **Install command** later to print
 4. Under **Replicas**, the console proposes one node in another site. Press **+ Add replica** to add another row, and pick a node in each row. A node chosen in one row disappears from the other rows. Press the × next to a row to drop it. Leave no rows for a single copy.
 5. Press **Create share**.
 
-The hub creates the share directory on the primary and on every replica. The first sync runs within the sync interval, or press **Sync now**.
+The hub creates the share directory on the primary and on every replica. The first sync runs after the first write, or press **Sync now**.
 
 How many replicas? Each replica holds the whole share, so it costs that much disk on each node. Two replicas in two other sites keep the data alive when any two of the three sites fail.
 
@@ -76,7 +76,7 @@ Always mount from the **primary**. A replica holds a copy for failover, and the 
 
 ## 6. Manage files
 
-Click a share name. The detail panel lists folders and files on the primary. Click a folder to open it. Every change you make here lands on the primary, and the replicas pick it up at the next sync.
+Click a share name. The detail panel lists folders and files on the primary. Click a folder to open it. Every change you make here lands on the primary, and the replicas pick it up a few seconds later.
 
 - **Edit**: click a file to open it in the editor under the list. Press **Save** or Ctrl+S. A dot after the name marks unsaved changes. The editor keeps the file's permissions, so a script stays executable. **Wrap** toggles line wrap and **Copy all** copies the text. Binary files and files over 2 MB do not open in the editor; press **Download** to get them.
 - **New file or folder**: press **+ File** or **+ Folder** and type a name. A new file opens in the editor.
@@ -105,14 +105,16 @@ What the hub does:
 
 1. It asks the current primary for its health.
 2. If the primary answers, the hub runs a final sync to the chosen replica first, so you lose no completed write. If that sync fails, the hub stops and promotes nothing.
-3. If the primary does not answer, the hub promotes right away. You lose the writes made since the last sync to that replica, at most one sync interval.
-4. The chosen replica becomes the primary. The old primary joins the replicas, and the next sync overwrites it from the new primary.
+3. If a sync is running, the hub waits up to a minute for it to end and then runs the final sync. If it is still running after a minute, the hub promotes nothing and asks you to try again.
+4. If the primary does not answer within 4 seconds, the hub promotes right away. You lose the writes made since the last sync to that replica, usually the last few seconds.
+5. The chosen replica becomes the primary. The old primary joins the replicas, and the next sync overwrites it from the new primary.
 
 After a promote, remount the share on every client from the new primary. Press **Mount** to get the new commands. NFS clients do not follow a promote by themselves.
 
 Plan for it:
 
 - Stop the apps that write to the share before a planned failover, so the final sync catches every write.
+- A primary that hangs (frozen, not crashed) counts as down. Clients that still mount it may finish their writes there once it wakes up, and the next sync deletes them. Stop the node service on a hung primary, or cut its clients off, before you promote.
 - After an unplanned failover, check the old primary before it comes back. The next sync replaces its files with the new primary's. Copy out anything you need from it first.
 
 ## 9. Delete a share or remove a node

@@ -84,7 +84,8 @@ type Hub struct {
 	dataDir   string
 	publicURL string
 	binPath   string
-	every     time.Duration
+	every     time.Duration // scheduled sync interval
+	poll      time.Duration // how often the hub asks primaries for new writes
 	admin     []byte
 	hc        *http.Client
 	sso       *sso // nil when console SSO is off
@@ -125,6 +126,7 @@ func Main(args []string) {
 	}
 	log.Printf("dahredi %s hub on %s, public %s, %d servers, %d shares", version.Version, *listen, h.publicURL, len(h.st.Servers), len(h.st.Shares))
 	go h.scheduler(context.Background())
+	go h.watch(context.Background())
 	srv := &http.Server{Addr: *listen, Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -140,7 +142,7 @@ func New(dataDir, publicURL, binPath string, every time.Duration) (*Hub, error) 
 			return nil, err
 		}
 	}
-	h := &Hub{dataDir: dataDir, publicURL: publicURL, binPath: binPath, every: every, admin: admin,
+	h := &Hub{dataDir: dataDir, publicURL: publicURL, binPath: binPath, every: every, poll: 5 * time.Second, admin: admin,
 		hc: &http.Client{Timeout: 30 * time.Second}}
 	b, err := os.ReadFile(filepath.Join(dataDir, "state.json"))
 	switch {
@@ -223,6 +225,10 @@ func bad(format string, a ...any) error {
 
 func notFound(format string, a ...any) error {
 	return &errStatus{http.StatusNotFound, fmt.Sprintf(format, a...)}
+}
+
+func conflict(format string, a ...any) error {
+	return &errStatus{http.StatusConflict, fmt.Sprintf(format, a...)}
 }
 
 // ---- operations shared by the API and MCP ----
@@ -525,7 +531,7 @@ func (h *Hub) setReplicas(ctx context.Context, name string, replicas []string) e
 	}
 	err = h.saveLocked()
 	if err == nil && len(added) > 0 {
-		go h.syncTo(context.Background(), name, added)
+		go h.syncTo(context.Background(), name, added, time.Hour)
 	}
 	return err
 }
@@ -600,27 +606,47 @@ func (h *Hub) deleteShare(ctx context.Context, name string) error {
 
 // syncShare runs one pass to every replica of a share and records the result.
 func (h *Hub) syncShare(ctx context.Context, name string) (*SyncState, error) {
-	return h.syncTo(ctx, name, nil)
+	return h.syncTo(ctx, name, nil, 0)
 }
 
 // syncTo copies a share from its primary to the named replicas (all
 // replicas when only is nil), in parallel. Each replica pulls the changes
 // itself. The share's Sync sums up the pass; Syncs keeps each replica's.
-func (h *Hub) syncTo(ctx context.Context, name string, only []string) (*SyncState, error) {
-	h.mu.Lock()
-	sh := h.shareLocked(name)
-	if sh == nil {
-		h.mu.Unlock()
-		return nil, notFound("no share %s", name)
-	}
-	if len(sh.Replicas) == 0 {
-		h.mu.Unlock()
-		return nil, bad("share %s has no replica", name)
-	}
-	if sh.Sync.Running {
+//
+// If a pass is already running, syncTo waits up to wait for it to end and
+// then runs its own, so writes made during that pass are copied too. With
+// wait 0 it returns the running pass's state at once; if the pass outlasts
+// wait, it fails with a conflict.
+func (h *Hub) syncTo(ctx context.Context, name string, only []string, wait time.Duration) (*SyncState, error) {
+	deadline := time.Now().Add(wait)
+	var sh *Share
+	for {
+		h.mu.Lock()
+		sh = h.shareLocked(name)
+		if sh == nil {
+			h.mu.Unlock()
+			return nil, notFound("no share %s", name)
+		}
+		if len(sh.Replicas) == 0 {
+			h.mu.Unlock()
+			return nil, bad("share %s has no replica", name)
+		}
+		if !sh.Sync.Running {
+			break // holding h.mu
+		}
 		st := sh.Sync
 		h.mu.Unlock()
-		return &st, nil
+		if wait == 0 {
+			return &st, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, conflict("a sync of %s is still running; try again when it ends", name)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
 	}
 	targets := sh.Replicas
 	if only != nil {
@@ -747,7 +773,8 @@ func (h *Hub) promote(ctx context.Context, name, to string) (*Share, error) {
 	alive := p != nil && h.call(c, p, "GET", "/v1/health", nil, nil, nil) == nil
 	cancel()
 	if alive {
-		st, err := h.syncTo(ctx, name, []string{to})
+		// Wait for a running pass: its result predates the latest writes.
+		st, err := h.syncTo(ctx, name, []string{to}, time.Minute)
 		if err == nil && st != nil && !st.OK {
 			err = errors.New(st.Err)
 		}

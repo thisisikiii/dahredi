@@ -73,6 +73,7 @@ func (a *Agent) fsop(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, err)
 		return
 	}
+	a.Changed(op.Share)
 	writeJSON(w, map[string]string{"path": to})
 }
 

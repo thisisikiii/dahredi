@@ -42,11 +42,12 @@ type Agent struct {
 
 	mu      sync.Mutex
 	syncing map[string]bool
+	changes map[string]uint64 // writes per share since start, from NFS and this API
 }
 
 // New returns an agent for the export root.
 func New(root string, token []byte) *Agent {
-	a := &Agent{root: root, token: token, start: time.Now(), syncing: map[string]bool{}}
+	a := &Agent{root: root, token: token, start: time.Now(), syncing: map[string]bool{}, changes: map[string]uint64{}}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /v1/health", a.health)
 	m.HandleFunc("GET /v1/shares", a.listShares)
@@ -59,8 +60,35 @@ func New(root string, token []byte) *Agent {
 	m.HandleFunc("POST /v1/fsop", a.fsop)
 	m.HandleFunc("GET /v1/manifest", a.manifest)
 	m.HandleFunc("POST /v1/sync", a.sync)
+	m.HandleFunc("GET /v1/changes", a.listChanges)
 	a.mux = m
 	return a
+}
+
+// Changed counts a write to share. The NFS server calls it for every
+// change, so it must stay cheap.
+func (a *Agent) Changed(share string) {
+	a.mu.Lock()
+	a.changes[share]++
+	a.mu.Unlock()
+}
+
+// Changes is the answer of GET /v1/changes: a write counter per share. The
+// counters restart from zero when the node starts; Start tells restarts
+// apart.
+type Changes struct {
+	Start  int64             `json:"start"`
+	Shares map[string]uint64 `json:"shares"`
+}
+
+func (a *Agent) listChanges(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	c := Changes{Start: a.start.UnixNano(), Shares: make(map[string]uint64, len(a.changes))}
+	for k, v := range a.changes {
+		c.Shares[k] = v
+	}
+	a.mu.Unlock()
+	writeJSON(w, c)
 }
 
 func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -330,6 +358,7 @@ func (a *Agent) writeFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	a.Changed(q.Get("share"))
 	writeJSON(w, map[string]any{"path": p, "bytes": n})
 }
 
@@ -355,6 +384,7 @@ func (a *Agent) removeFile(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, err)
 		return
 	}
+	a.Changed(q.Get("share"))
 	w.WriteHeader(http.StatusNoContent)
 }
 

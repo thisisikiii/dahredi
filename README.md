@@ -7,7 +7,7 @@ New here? Read the [usage guide](docs/GUIDE.md) for day-to-day work in the conso
 One static Go binary does both jobs. A node idles at about 4 MB of memory and stays under 20 MB under load.
 
 - **Node** (`dahredi node`): a userspace NFSv4.1/4.2 server on TCP 2049 plus a small agent API on TCP 7049. Each share is a directory under `/data/dahredi`.
-- **Hub** (`dahredi hub`): web console, JSON API and an MCP endpoint. It creates shares on the node you choose, mirrors shares to their replicas every 5 minutes, and promotes a replica when you ask. Nodes keep serving NFS while the hub is down.
+- **Hub** (`dahredi hub`): web console, JSON API and an MCP endpoint. It creates shares on the node you choose, mirrors shares to their replicas a few seconds after each write and every 5 minutes, and promotes a replica when you ask. Nodes keep serving NFS while the hub is down.
 
 ## Why userspace NFS
 
@@ -68,7 +68,7 @@ The console also manages a share's files on its primary: edit and save text file
 
 Each share lives on one node. An app on any machine can mount it, but NFS pays the round trip on every file operation, so put a share in the same site as the apps that use it. In our tests a 160 ms link gave 19 MB/s for writes and made small-file work slow.
 
-A share can have any number of replicas. Every 5 minutes (`-sync-every`) each replica node pulls changed files from the primary and deletes what the primary deleted. The hub syncs all replicas of a share in parallel and shows each replica's last sync. With replicas in two other sites, the data survives the loss of any two of the three sites. If the primary site goes down:
+A share can have any number of replicas. A sync runs a few seconds after writes to the share stop, whether they come over NFS or through the console, API or MCP, and every 5 minutes (`-sync-every`) as well. During steady writing the hub syncs at least once a minute. In each sync, each replica node pulls changed files from the primary and deletes what the primary deleted. The hub syncs all replicas of a share in parallel and shows each replica's last sync. With replicas in two other sites, the data survives the loss of any two of the three sites. If the primary site goes down:
 
 - Apps that mount the share stall until it returns. Data written in the last sync interval stays on the primary.
 - You can promote a replica from the console or MCP, and pick which one. If the primary still answers, the hub runs a final sync to that replica first. The old primary becomes a replica. Apps then mount from the new node.

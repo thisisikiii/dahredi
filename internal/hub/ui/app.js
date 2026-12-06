@@ -353,7 +353,7 @@ document.body.addEventListener("click", guard(async (e) => {
   else if (d.dir !== undefined) await openShare(current, d.dir);
   else if (d.view !== undefined) await openFile(d.view, d.mode);
   else if (d.rmfile !== undefined) {
-    if (await ask({ title: `Delete ${d.rmfile}?`, body: "Folders are deleted with everything inside. The replica drops it at the next sync.", ok: "Delete" })) {
+    if (await ask({ title: `Delete ${d.rmfile}?`, body: "Folders are deleted with everything inside. The replicas drop it a few seconds later.", ok: "Delete" })) {
       await api("DELETE", `/api/shares/${current}/file?path=${encodeURIComponent(d.rmfile)}&recursive=1`); toast(`Deleted ${d.rmfile}`);
       if (editing && under(editing.path, d.rmfile)) closeEditor(true);
       await openShare(current, cwd);

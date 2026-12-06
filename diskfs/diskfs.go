@@ -24,8 +24,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,11 +53,17 @@ type Options struct {
 
 	// MaxOpen caps cached file descriptors (default 4096).
 	MaxOpen int
+
+	// OnChange, if set, is called after each successful change with the
+	// top-level directory (the share) the change is in. Changes to the
+	// export root itself are not reported. It must be fast.
+	OnChange func(share string)
 }
 
 // FS is a local directory served over NFS.
 type FS struct {
 	root    string
+	rootAbs string // root as the kernel names it, for OnChange
 	rootFd  int // the export root, also the mount fd for open_by_handle_at
 	mountID int
 	rootFH  dahredi.FileHandle
@@ -109,8 +117,14 @@ func New(dir string, opts Options) (dahredi.FS, error) {
 		unix.Close(fd)
 		return nil, fmt.Errorf("diskfs: %s: filesystem has no file handles: %w", dir, err)
 	}
+	abs, err := os.Readlink(procPath(fd))
+	if err != nil {
+		unix.Close(fd)
+		return nil, fmt.Errorf("diskfs: %s: %w", dir, err)
+	}
 	f := &FS{
 		root:    dir,
+		rootAbs: abs,
 		rootFd:  fd,
 		mountID: mnt,
 		key:     opts.Secret,
@@ -239,6 +253,22 @@ func (e *entry) close() {
 }
 
 func procPath(fd int) string { return "/proc/self/fd/" + strconv.Itoa(fd) }
+
+// changed reports a change under e to Options.OnChange, naming the share
+// (the top-level directory) e lies in.
+func (f *FS) changed(e *entry) {
+	if f.opts.OnChange == nil {
+		return
+	}
+	p, err := os.Readlink(procPath(e.pathFd))
+	if err != nil {
+		return
+	}
+	rel, ok := strings.CutPrefix(p, strings.TrimSuffix(f.rootAbs, "/")+"/")
+	if share, _, _ := strings.Cut(rel, "/"); ok && share != "" {
+		f.opts.OnChange(share)
+	}
+}
 
 // ioFd returns a descriptor for reading, or for writing if write is set.
 // Files are opened for writing only when first written, so the server

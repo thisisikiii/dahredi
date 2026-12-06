@@ -73,6 +73,7 @@ func runNode(args []string) {
 		}
 	}()
 
+	ag := agent.New(*root, token)
 	fsys, err := diskfs.New(*root, diskfs.Options{
 		Secret:   key,
 		Squash:   *squash,
@@ -80,6 +81,7 @@ func runNode(args []string) {
 		AnonGID:  uint32(*anonGID),
 		ReadOnly: *ro,
 		MaxOpen:  *maxOpen,
+		OnChange: ag.Changed, // the hub syncs replicas soon after writes
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -105,7 +107,6 @@ func runNode(args []string) {
 	}
 	log.Printf("dahredi %s node: exporting %s on %v (NFS), agent API on %v, clients %s", version.Version, *root, ln.Addr(), aln.Addr(), *allow)
 
-	ag := agent.New(*root, token)
 	hs := &http.Server{Handler: ag, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := hs.Serve(&netx.AllowListener{Listener: aln, Nets: nets}); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -28,6 +28,7 @@ func (f *FS) Write(r *dahredi.Request, fh dahredi.FileHandle, off uint64, p []by
 		}
 		n += m
 	}
+	f.changed(e)
 	if stable {
 		if err := unix.Fdatasync(fd); err != nil {
 			return n, err
@@ -98,6 +99,7 @@ func (f *FS) Create(r *dahredi.Request, dir dahredi.FileHandle, name string, typ
 	if err != nil {
 		return nil, nil, err
 	}
+	f.changed(e)
 	// Apply what the create itself didn't: ownership, size, times.
 	if sa != nil {
 		rest := *sa
@@ -147,8 +149,11 @@ func (f *FS) Remove(r *dahredi.Request, dir dahredi.FileHandle, name string) err
 		}
 		return err
 	})
-	if err == nil && key != "" {
-		f.forget(key)
+	if err == nil {
+		f.changed(e)
+		if key != "" {
+			f.forget(key)
+		}
 	}
 	return err
 }
@@ -169,8 +174,12 @@ func (f *FS) Rename(r *dahredi.Request, oldDir dahredi.FileHandle, oldName strin
 	err = f.asUser(r, func() error {
 		return unix.Renameat(od.pathFd, oldName, nd.pathFd, newName)
 	})
-	if err == nil && replaced != "" && replaced != f.handleKey(nd.pathFd, newName) {
-		f.forget(replaced)
+	if err == nil {
+		f.changed(od)
+		f.changed(nd)
+		if replaced != "" && replaced != f.handleKey(nd.pathFd, newName) {
+			f.forget(replaced)
+		}
 	}
 	return err
 }
@@ -187,11 +196,15 @@ func (f *FS) Link(r *dahredi.Request, fh dahredi.FileHandle, dir dahredi.FileHan
 		return err
 	}
 	defer f.put(d)
-	return f.asUser(r, func() error {
+	err = f.asUser(r, func() error {
 		// Through /proc, so no CAP_DAC_READ_SEARCH is needed (AT_EMPTY_PATH
 		// would need it, and asUser drops it).
 		return unix.Linkat(unix.AT_FDCWD, procPath(src.pathFd), d.pathFd, name, unix.AT_SYMLINK_FOLLOW)
 	})
+	if err == nil {
+		f.changed(d)
+	}
+	return err
 }
 
 // SetAttr implements dahredi.WriteFS.
@@ -224,7 +237,7 @@ func (f *FS) SetAttr(r *dahredi.Request, fh dahredi.FileHandle, sa *dahredi.SetA
 			return err
 		}
 	}
-	return f.asUser(r, func() error {
+	err = f.asUser(r, func() error {
 		if sa.UID != nil || sa.GID != nil {
 			uid, gid := -1, -1
 			if sa.UID != nil {
@@ -262,6 +275,10 @@ func (f *FS) SetAttr(r *dahredi.Request, fh dahredi.FileHandle, sa *dahredi.SetA
 		}
 		return nil
 	})
+	if err == nil {
+		f.changed(e)
+	}
+	return err
 }
 
 // readOnly serves an FS without WriteFS.

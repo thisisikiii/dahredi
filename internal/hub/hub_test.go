@@ -223,3 +223,61 @@ func (h *Hub) shares(f func(*Share) bool) bool {
 	defer h.mu.Unlock()
 	return slices.ContainsFunc(h.st.Shares, f)
 }
+
+// A write on the primary syncs the replicas once writes pause, without
+// waiting for the schedule; promote waits for a running pass.
+func TestSyncOnWrite(t *testing.T) {
+	h, err := New(t.TempDir(), "https://example.test", "/bin/true", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startNode(t, h, "a1", "site-a")
+	rootB := startNode(t, h, "b1", "site-b")
+	ctx := context.Background()
+	if _, err := h.createShare(ctx, "data", "a1", []string{"b1"}); err != nil {
+		t.Fatal(err)
+	}
+	a1 := h.serverLocked("a1")
+	put := func(p, body string) {
+		q := url.Values{"share": {"data"}, "path": {p}}
+		if err := h.call(ctx, a1, "PUT", "/v1/raw", q, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]*watched{}
+	h.pollWrites(ctx, seen) // baseline
+	put("a.txt", "")
+	h.pollWrites(ctx, seen) // write seen: wait for a quiet poll
+	if seen["data"].dirty.IsZero() || seen["data"].busy.Load() {
+		t.Fatalf("after a write: %+v", seen["data"])
+	}
+	h.pollWrites(ctx, seen) // quiet: sync
+	for i := 0; ; i++ {
+		if _, err := os.Stat(filepath.Join(rootB, "data/a.txt")); err == nil && !seen["data"].busy.Load() {
+			break
+		}
+		if i == 100 {
+			t.Fatal("replica did not get a.txt after a write")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// Promote during a running pass waits for it, then syncs again, so a
+	// write made during that pass reaches the new primary.
+	h.mu.Lock()
+	h.shareLocked("data").Sync.Running = true
+	h.mu.Unlock()
+	put("late.txt", "")
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		h.mu.Lock()
+		h.shareLocked("data").Sync.Running = false
+		h.mu.Unlock()
+	}()
+	if _, err := h.promote(ctx, "data", "b1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(rootB, "data/late.txt")); err != nil {
+		t.Fatal("promote skipped the final sync during a running pass:", err)
+	}
+}
