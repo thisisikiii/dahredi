@@ -64,7 +64,7 @@ type Options struct {
 type FS struct {
 	root    string
 	rootAbs string // root as the kernel names it, for OnChange
-	rootFd  int // the export root, also the mount fd for open_by_handle_at
+	rootFd  int    // the export root, also the mount fd for open_by_handle_at
 	mountID int
 	rootFH  dahredi.FileHandle
 	key     []byte

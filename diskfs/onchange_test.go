@@ -6,12 +6,14 @@
 package diskfs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/thisisikiii/dahredi"
+	"golang.org/x/sys/unix"
 )
 
 // OnChange names the share of every change, and nothing for the root.
@@ -29,6 +31,9 @@ func TestOnChange(t *testing.T) {
 	r := &dahredi.Request{}
 	root, _ := f.Root(r)
 	s1, _, err := f.Lookup(r, root, "s1")
+	if errors.Is(err, unix.EPERM) {
+		t.Skip("open_by_handle_at needs root")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
