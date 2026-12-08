@@ -433,10 +433,10 @@ async function openShare(name, path) {
         <button class="btn sm" type="button" data-fnew="file">${icon("plus")}File</button>
         <button class="btn sm" type="button" data-fnew="dir">${icon("plus")}Folder</button>
         ${pasteHere ? `<button class="btn sm primary" type="button" data-fpaste title="${clip.cut ? "Move" : "Copy"} ${esc(clip.path)} here">Paste ${esc(clip.path.split("/").pop())}</button><button class="icon-btn" type="button" data-fclear aria-label="Clear the clipboard">${icon("x")}</button>` : ""}
-        <form id="upload" class="upload"><input type="file" name="f" required aria-label="File to upload"><button class="btn sm primary">Upload here</button></form>
+        <form id="upload" class="upload"><input type="file" name="f" multiple required aria-label="Files to upload"><button class="btn sm primary">Upload here</button></form>
       </div>
     </div>
-    <div class="files"><table class="tbl"><thead><tr><th class="sel">${ents.length ? `<input type="checkbox" data-fall aria-label="Select all">` : ""}</th><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody>
+    <div class="files" title="Drop files here to upload them to this folder"><table class="tbl"><thead><tr><th class="sel">${ents.length ? `<input type="checkbox" data-fall aria-label="Select all">` : ""}</th><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody>
       ${path ? `<tr><td></td><td colspan="4"><button class="fname" type="button" data-dir="${esc(parts.slice(0, -1).join("/"))}">${icon("up")}..</button></td></tr>` : ""}
       ${ents.map((e) => `<tr>
         <td class="sel"><input type="checkbox" data-fsel="${esc(join(e.name))}" aria-label="Select ${esc(e.name)}"></td>
@@ -444,16 +444,31 @@ async function openShare(name, path) {
         <td class="num mono dim">${e.type === "dir" ? "" : fmtBytes(e.size)}</td>
         <td class="mono dim" style="font-size:12px">${new Date(e.mtime * 1000).toLocaleString()}</td>
         <td><div class="actions"><button class="btn sm" type="button" data-fcopy="${esc(join(e.name))}">Copy</button><button class="btn sm" type="button" data-fcut="${esc(join(e.name))}">Cut</button><button class="btn sm" type="button" data-fren="${esc(join(e.name))}">Rename</button><button class="btn sm danger" type="button" data-rmfile="${esc(join(e.name))}">Delete</button></div></td></tr>`).join("")}
-      ${!ents.length ? `<tr><td colspan="5"><div class="empty">This folder is empty. Upload a file, or mount the share and write to it.</div></td></tr>` : ""}
+      ${!ents.length ? `<tr><td colspan="5"><div class="empty">This folder is empty. Drop files here, upload them, or mount the share and write to it.</div></td></tr>` : ""}
     </tbody></table></div>`;
   $("#closeDetail").onclick = guard(() => closeDetail());
-  $("#upload").onsubmit = guard(async (ev) => {
-    ev.preventDefault(); const file = ev.target.f.files[0];
-    await busy(ev.submitter, "Uploading", async () => {
-      const r = await fetch(`/api/shares/${name}/file?path=${encodeURIComponent(join(file.name))}`, { method: "PUT", headers: authHeaders(), body: file });
-      if (!r.ok) throw new Error((await r.text()) || r.statusText);
-    });
-    toast(`Uploaded ${file.name}`); await openShare(name, path);
+  // Uploads one file at a time; an existing file with the same name is replaced, as before.
+  const upload = async (files, btn) => {
+    if (!files.length) return;
+    let done = 0;
+    try {
+      await busy(btn, "Uploading", async () => {
+        for (const f of files) { btn.lastChild.textContent = `Uploading ${done + 1}/${files.length}`; await rawFile(join(f.name), { method: "PUT", body: f }); done++; }
+      });
+      toast(files.length === 1 ? `Uploaded ${files[0].name}` : `Uploaded ${done} files`);
+    } finally { if (done) await openShare(name, path); }
+  };
+  $("#upload").onsubmit = guard(async (ev) => { ev.preventDefault(); await upload([...ev.target.f.files], ev.submitter); });
+  const zone = $(".files", box);
+  zone.ondragover = (ev) => { if (![...ev.dataTransfer.types].includes("Files")) return; ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; zone.classList.add("drop"); };
+  zone.ondragleave = (ev) => { if (!zone.contains(ev.relatedTarget)) zone.classList.remove("drop"); };
+  zone.ondrop = guard(async (ev) => {
+    ev.preventDefault(); zone.classList.remove("drop");
+    // Folders arrive as entries that cannot be read as files; skip them.
+    const items = [...ev.dataTransfer.items].filter((i) => i.kind === "file"), dirs = items.filter((i) => i.webkitGetAsEntry?.()?.isDirectory).length;
+    const files = items.filter((i) => !i.webkitGetAsEntry?.()?.isDirectory).map((i) => i.getAsFile()).filter(Boolean);
+    if (dirs) toast(`Skipped ${dirs} folder${dirs > 1 ? "s" : ""}: drop files, not folders`);
+    await upload(files, $("#upload button"));
   });
 }
 
