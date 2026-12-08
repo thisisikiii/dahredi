@@ -189,6 +189,8 @@ input::placeholder { color: var(--muted); opacity: .8; }
 input:focus, select:focus { outline: none; border-color: var(--accent); background: var(--surface); }
 input:user-invalid { border-color: var(--danger); }
 input[type=file] { height: auto; padding: 6px; font-size: 12px; }
+input[type=checkbox] { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+.tbl .sel { width: 28px; padding-right: 0; }
 .form-err { color: var(--danger); font-size: 12px; font-weight: 500; }
 .hint { font-size: 12px; color: var(--muted); }
 

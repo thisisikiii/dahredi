@@ -317,7 +317,7 @@ function showInstall(name, cmd) {
 
 /* ---------- delegated actions ---------- */
 document.body.addEventListener("click", guard(async (e) => {
-  const el = e.target.closest("[data-copy],[data-mount],[data-sync],[data-promote],[data-rmrep],[data-del],[data-install],[data-rm],[data-open],[data-dir],[data-view],[data-rmfile],[data-fnew],[data-fpaste],[data-fclear],[data-fcopy],[data-fcut],[data-fren],[data-ed]");
+  const el = e.target.closest("[data-copy],[data-mount],[data-sync],[data-promote],[data-rmrep],[data-del],[data-install],[data-rm],[data-open],[data-dir],[data-view],[data-rmfile],[data-fnew],[data-fpaste],[data-fclear],[data-fcopy],[data-fcut],[data-fren],[data-fdelsel],[data-ed]");
   if (!el) return; const d = el.dataset;
   if (d.copy) { await navigator.clipboard.writeText($(d.copy).textContent); toast("Copied"); }
   else if (d.mount) { mountShare = shares.find((s) => s.name === d.mount); $("[data-mount-title]").textContent = "/" + mountShare.name; $("[data-mount-sub]").textContent = `Served by ${mountShare.primary} (${mountShare.site}) at ${servers.find((s) => s.name === mountShare.primary)?.addr || "?"}:2049`; showSnip("command"); $("#mountDlg").showModal(); }
@@ -359,6 +359,16 @@ document.body.addEventListener("click", guard(async (e) => {
       await openShare(current, cwd);
     }
   }
+  else if (d.fdelsel !== undefined) {
+    const ps = $$("[data-fsel]:checked").map((c) => c.dataset.fsel); if (!ps.length) return;
+    if (await ask({ title: `Delete ${ps.length} item${ps.length > 1 ? "s" : ""}?`, body: `${ps.slice(0, 8).join(", ")}${ps.length > 8 ? ` and ${ps.length - 8} more` : ""}. Folders are deleted with everything inside. The replicas drop them a few seconds later.`, ok: `Delete ${ps.length}` })) {
+      let done = 0;
+      try {
+        await busy(el, "Deleting", async () => { for (const p of ps) { await api("DELETE", `/api/shares/${current}/file?path=${encodeURIComponent(p)}&recursive=1`); done++; if (editing && under(editing.path, p)) closeEditor(true); } });
+        toast(`Deleted ${done} item${done > 1 ? "s" : ""}`);
+      } finally { await openShare(current, cwd); }
+    }
+  }
   else if (d.fnew) {
     const dir = d.fnew === "dir", n = await ask({ title: dir ? "New folder" : "New file", body: `Created in /${current}${cwd ? "/" + cwd : ""}.`, ok: "Create", field: { label: "Name", value: "" } });
     if (!n) return;
@@ -393,6 +403,8 @@ document.body.addEventListener("click", guard(async (e) => {
   else if (d.ed === "download") { const a = document.createElement("a"); a.href = URL.createObjectURL(editing.blob); a.download = editing.path.split("/").pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 }));
 document.body.addEventListener("change", guard(async (e) => {
+  if (e.target.matches("[data-fall]")) $$("[data-fsel]").forEach((c) => { c.checked = e.target.checked; });
+  if (e.target.matches("[data-fall],[data-fsel]")) { const n = $$("[data-fsel]:checked").length, b = $("[data-fdelsel]"); b.hidden = !n; b.textContent = `Delete selected (${n})`; return; }
   const name = e.target.dataset?.setReplica; if (!name || !e.target.value) return;
   await api("PATCH", `/api/shares/${name}`, { replica: e.target.value }); toast(`Replica added on ${e.target.value}. First sync started.`); await load();
 }));
@@ -417,20 +429,22 @@ async function openShare(name, path) {
     <div class="files-bar">
       <nav class="crumbs" aria-label="Path"><button type="button" data-dir="">/${esc(name)}</button>${parts.map((p, i) => `/<button type="button" data-dir="${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join("")}</nav>
       <div class="files-tools">
+        <button class="btn sm danger" type="button" data-fdelsel hidden>Delete selected</button>
         <button class="btn sm" type="button" data-fnew="file">${icon("plus")}File</button>
         <button class="btn sm" type="button" data-fnew="dir">${icon("plus")}Folder</button>
         ${pasteHere ? `<button class="btn sm primary" type="button" data-fpaste title="${clip.cut ? "Move" : "Copy"} ${esc(clip.path)} here">Paste ${esc(clip.path.split("/").pop())}</button><button class="icon-btn" type="button" data-fclear aria-label="Clear the clipboard">${icon("x")}</button>` : ""}
         <form id="upload" class="upload"><input type="file" name="f" required aria-label="File to upload"><button class="btn sm primary">Upload here</button></form>
       </div>
     </div>
-    <div class="files"><table class="tbl"><thead><tr><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody>
-      ${path ? `<tr><td colspan="4"><button class="fname" type="button" data-dir="${esc(parts.slice(0, -1).join("/"))}">${icon("up")}..</button></td></tr>` : ""}
+    <div class="files"><table class="tbl"><thead><tr><th class="sel">${ents.length ? `<input type="checkbox" data-fall aria-label="Select all">` : ""}</th><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody>
+      ${path ? `<tr><td></td><td colspan="4"><button class="fname" type="button" data-dir="${esc(parts.slice(0, -1).join("/"))}">${icon("up")}..</button></td></tr>` : ""}
       ${ents.map((e) => `<tr>
+        <td class="sel"><input type="checkbox" data-fsel="${esc(join(e.name))}" aria-label="Select ${esc(e.name)}"></td>
         <td>${e.type === "dir" ? `<button class="fname" type="button" data-dir="${esc(join(e.name))}">${icon("folder")}${esc(e.name)}/</button>` : `<button class="fname" type="button" data-view="${esc(join(e.name))}" data-mode="${esc(e.mode)}" title="Open in the editor">${icon("file")}${esc(e.name)}</button>`}</td>
         <td class="num mono dim">${e.type === "dir" ? "" : fmtBytes(e.size)}</td>
         <td class="mono dim" style="font-size:12px">${new Date(e.mtime * 1000).toLocaleString()}</td>
         <td><div class="actions"><button class="btn sm" type="button" data-fcopy="${esc(join(e.name))}">Copy</button><button class="btn sm" type="button" data-fcut="${esc(join(e.name))}">Cut</button><button class="btn sm" type="button" data-fren="${esc(join(e.name))}">Rename</button><button class="btn sm danger" type="button" data-rmfile="${esc(join(e.name))}">Delete</button></div></td></tr>`).join("")}
-      ${!ents.length ? `<tr><td colspan="4"><div class="empty">This folder is empty. Upload a file, or mount the share and write to it.</div></td></tr>` : ""}
+      ${!ents.length ? `<tr><td colspan="5"><div class="empty">This folder is empty. Upload a file, or mount the share and write to it.</div></td></tr>` : ""}
     </tbody></table></div>`;
   $("#closeDetail").onclick = guard(() => closeDetail());
   $("#upload").onsubmit = guard(async (ev) => {
